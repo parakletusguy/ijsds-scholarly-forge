@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { getBlogPosts, BlogPost } from '@/lib/blogService';
 import { formatDate } from '@/lib/dateUtils';
 import { getExcerpt, readingMinutes } from '@/lib/blogFormat';
+import { BlogSubscribe } from '@/components/blog/BlogSubscribe';
 
 const POSTS_PER_PAGE = 10;
 
@@ -30,6 +31,13 @@ export const Blog = () => {
   const [currentPage, setCurrentPage] = useState(parseInt(searchParams.get('page') || '1'));
 
   const isStaff = profile?.is_admin || profile?.is_editor;
+  // Set by the confirm / unsubscribe links in blog emails. Read once: the URL sync below drops it.
+  const [subscriptionParam] = useState(() => searchParams.get('subscription') ?? '');
+  const subscriptionNotice = {
+    confirmed: "You're subscribed. We'll email you when a new post goes out.",
+    unsubscribed: "You've been unsubscribed from blog emails.",
+    invalid: "That link didn't work. It may have been copied incompletely.",
+  }[subscriptionParam];
 
   useEffect(() => {
     getBlogPosts()
@@ -80,6 +88,10 @@ export const Blog = () => {
         <meta name="description" content="News, calls for papers and perspectives from the editorial office of the International Journal of Social Work and Development Studies." />
         <link rel="canonical" href="https://www.ijsds.org/blog" />
       </Helmet>
+
+      {subscriptionNotice && (
+        <p role="status" className="bg-stone-900 text-stone-100 font-body text-sm text-center px-5 py-3">{subscriptionNotice}</p>
+      )}
 
       {/* Masthead */}
       <header className="max-w-5xl mx-auto px-5 pt-14 md:pt-20">
@@ -217,6 +229,10 @@ export const Blog = () => {
             )}
           </>
         )}
+
+        <div className="mt-16 max-w-2xl">
+          <BlogSubscribe />
+        </div>
       </main>
     </div>
   );

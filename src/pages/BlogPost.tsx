@@ -6,6 +6,7 @@ import { toast } from '@/hooks/use-toast';
 import { getBlogPostBySlug, getBlogPosts, BlogPost as BlogPostType } from '@/lib/blogService';
 import { formatDate } from '@/lib/dateUtils';
 import { getExcerpt, initials, readingMinutes, toHtml } from '@/lib/blogFormat';
+import { BlogSubscribe } from '@/components/blog/BlogSubscribe';
 
 const SITE = 'https://www.ijsds.org';
 
@@ -199,6 +200,10 @@ export const BlogPost = () => {
           <div className="mt-8 pt-6 border-t border-stone-200 flex items-center justify-between gap-4 flex-wrap">
             <p className="font-body text-sm text-stone-500">Found this useful? Share it with a colleague.</p>
             <ShareLinks url={url} title={post.title} />
+          </div>
+
+          <div className="mt-10">
+            <BlogSubscribe />
           </div>
 
           {post.author?.bio && (
