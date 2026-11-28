@@ -200,6 +200,40 @@ export const Stage6ProductionWorkbench = ({
     }
   };
 
+  const handleAcceptAllPending = async () => {
+    if (!copyeditRun || copyeditRun.status === "LOCKED") return;
+    const pending = copyeditRun.proposals.filter((p) => p.status === "pending");
+    if (pending.length === 0) return;
+    setBusyAction("accept-all");
+    try {
+      await Promise.all(
+        pending.map((p) => decideCopyeditProposal(article.id, p.id, "accepted")),
+      );
+      setCopyeditRun((prev) =>
+        prev
+          ? {
+              ...prev,
+              proposals: prev.proposals.map((p) =>
+                p.status === "pending" ? { ...p, status: "accepted" } : p,
+              ),
+            }
+          : prev,
+      );
+      toast({
+        title: `Accepted ${pending.length} proposal(s)`,
+        description: "All pending copyedit suggestions have been accepted. You can now lock the copyedit.",
+      });
+    } catch (err) {
+      toast({
+        title: "Could not accept all proposals",
+        description: err instanceof Error ? err.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleLockCopyedit = async () => {
     setBusyAction("lock");
     try {
