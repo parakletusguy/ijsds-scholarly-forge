@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
 import { ArrowLeft, CheckCircle2, Clock, AlertCircle, FileText, Info, User, Calendar, MessageSquare, Paperclip } from 'lucide-react';
 import { PageHeader, ContentSection } from '@/components/layout/PageElements';
+import { AiEditorialReviewPanel } from '@/components/editorial/AiEditorialReviewPanel';
 
 interface Review {
   id: string;
@@ -105,8 +106,10 @@ export const SubmissionReviews = () => {
 
       <ContentSection dark>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 lg:gap-8">
-          {/* Main: reviews list */}
-          <div className="lg:col-span-2 space-y-4">
+          {/* Main: AI Editorial Review + human reviews list */}
+          <div className="lg:col-span-2 space-y-6">
+            {submissionId && <AiEditorialReviewPanel submissionId={submissionId} />}
+
             {reviews.length === 0 ? (
               <div className="bg-white border border-stone-200 py-20 text-center">
                 <p className="text-sm text-stone-400">No reviewers assigned yet.</p>
