@@ -502,10 +502,28 @@ export const Stage6ProductionWorkbench = ({
                     </span>
                   )}
                 </div>
-                <span className="text-stone-600">
-                  {copyeditRun.proposals.filter((p) => p.status === "accepted").length} accepted ·{" "}
-                  {copyeditRun.proposals.filter((p) => p.status === "pending").length} pending
-                </span>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-stone-600">
+                    {copyeditRun.proposals.filter((p) => p.status === "accepted").length} accepted ·{" "}
+                    {copyeditRun.proposals.filter((p) => p.status === "pending").length} pending
+                  </span>
+                  {copyeditRun.status !== "LOCKED" &&
+                    copyeditRun.proposals.some((p) => p.status === "pending") && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyAction !== null}
+                        onClick={handleAcceptAllPending}
+                        className="h-7 px-2.5 text-[11px] gap-1 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        {busyAction === "accept-all"
+                          ? "Accepting…"
+                          : `Accept All (${copyeditRun.proposals.filter((p) => p.status === "pending").length})`}
+                      </Button>
+                    )}
+                </div>
               </div>
 
               {copyeditRun.status === "RUNNING" ? (
