@@ -417,24 +417,21 @@ export const IssueCompilation = ({ article, onUpdate }: IssueCompilationProps) =
 
       {/* Actions */}
       <Card>
-        <CardHeader>
-          <CardTitle>Issue Actions</CardTitle>
+        <CardHeader className="pb-3">
+          <CardTitle>Save Volume &amp; Issue</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Saves Volume, Issue, and publish date so Step 4 (DOI) and Step 5 (Stage 6 PDF cover &amp; headers) can inject them automatically. The article will only move to <strong>processed</strong> once you seal the final proof in Step 5.
+          </p>
         </CardHeader>
         <CardContent>
-          <div className="flex gap-3 overflow-hidden">
-            <Button
-              onClick={saveIssue}
-              disabled={loading}
-              className="flex items-center gap-2"
-            >
-              <Save className="h-4 w-4" />
-              Save Issue
-            </Button>
-            <Button variant="outline" disabled={processload} onClick={approveProcessing} >
-              {processload? 'processing...': <p className='flex'>Approve for Processing</p>}
-              
-            </Button>
-          </div>
+          <Button
+            onClick={saveIssue}
+            disabled={loading}
+            className="flex items-center gap-2"
+          >
+            <Save className="h-4 w-4" />
+            {loading ? 'Saving...' : 'Save Volume & Issue'}
+          </Button>
         </CardContent>
       </Card>
     </div>

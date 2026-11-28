@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { 
@@ -10,11 +10,13 @@ import {
 } from "@/lib/articleService";
 import { extractDoiFromSlug, buildArticleSlug } from "@/lib/articleSlug";
 import { downloadBibTeX } from "@/lib/bibtexService";
+import { validateAndNormalizeOrcid } from "@/lib/doajService";
+import { evaluatePublicationReadiness } from "@/lib/ijsds2/publicationReadiness";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { toast } from "@/hooks/use-toast";
 import { PaperDownload } from "@/components/papers/PaperDownload";
 import { handleFileDownload } from "@/lib/downloadUtils";
-import { Search, BookOpen, Quote, Bookmark, Share2, ChevronLeft, Minus, Plus, ExternalLink, CheckCircle } from "lucide-react";
+import { BookOpen, Quote, Copy, Share2, ExternalLink, CheckCircle } from "lucide-react";
 
 const JOURNAL_TITLE = "International Journal of Social Work and Development Studies";
 
@@ -48,14 +50,14 @@ export const ArticleInfo = () => {
   const navigate = useNavigate();
   const [article, setArticle] = useState<Article | null>(null);
   const [relatedArticles, setRelatedArticles] = useState<Article[]>([]);
-  const [partners, setPartners] = useState<Partner[]>([]);
+  const [_partners, setPartners] = useState<Partner[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
   const resolvedPdfUrl = useMemo(() => {
     if (!article) return null;
     if (Array.isArray(article.file_versions) && article.file_versions.length > 0) {
       const published = article.file_versions.find(
-        (f: any) =>
+        (f) =>
           !f.is_archived &&
           (f.file_type === "application/pdf" || String(f.file_url || "").toLowerCase().includes(".pdf"))
       );
@@ -66,52 +68,55 @@ export const ArticleInfo = () => {
     return null;
   }, [article]);
 
-  useEffect(() => {
-    if (slug) {
-      fetchData();
-    }
-  }, [slug]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
+    if (!slug) return;
     setLoadingData(true);
     try {
       let currentArticle: Article | null = null;
 
       // 1. Try to extract a DOI from the slug (e.g. "some-title-10.5281-zenodo.123456")
-      const doi = extractDoiFromSlug(slug!);
+      const doi = extractDoiFromSlug(slug);
       if (doi) {
         try {
           const results = await getArticles({ doi });
           if (results.length > 0) currentArticle = results[0];
-        } catch {}
+        } catch {
+          // continue fallback lookup
+        }
       }
 
       // 2. Check if slug contains a full 36-char UUID
       if (!currentArticle) {
-        const uuidMatch = slug!.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+        const uuidMatch = slug.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
         if (uuidMatch) {
           try {
             currentArticle = await getArticle(uuidMatch[1]);
-          } catch {}
+          } catch {
+            // continue fallback lookup
+          }
         }
       }
 
       // 3. Check if slug ends with an 8-char hex prefix (e.g. 10.67007-ijsds-2026-f796bd43)
       if (!currentArticle) {
-        const shortIdMatch = slug!.match(/([0-9a-f]{8})$/i);
+        const shortIdMatch = slug.match(/([0-9a-f]{8})$/i);
         if (shortIdMatch) {
           try {
             const all = await getArticles({ status: 'published' });
             currentArticle = all.find(a => a.id.toLowerCase().startsWith(shortIdMatch[1].toLowerCase())) || null;
-          } catch {}
+          } catch {
+            // continue fallback lookup
+          }
         }
       }
 
       // 4. Fallback: treat slug directly as identifier
       if (!currentArticle) {
         try {
-          currentArticle = await getArticle(slug!);
-        } catch {}
+          currentArticle = await getArticle(slug);
+        } catch {
+          // handled below
+        }
       }
 
       // 5. Ensure full details (including file_versions) are present
@@ -125,6 +130,7 @@ export const ArticleInfo = () => {
       }
 
       setArticle(currentArticle);
+      if (!currentArticle) return;
 
       // Fetch partners and related research in parallel
       const [partnersData, allArticles] = await Promise.all([
@@ -141,7 +147,7 @@ export const ArticleInfo = () => {
 
       setRelatedArticles(related.length > 0 ? related : allArticles.filter(a => a.id !== currentArticle!.id).slice(0, 3));
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Failed to fetch scholarly record:", error);
       toast({
         title: "Error",
@@ -153,7 +159,18 @@ export const ArticleInfo = () => {
     } finally {
       setLoadingData(false);
     }
-  };
+  }, [slug, navigate]);
+
+  useEffect(() => {
+    if (slug) {
+      fetchData();
+    }
+  }, [slug, fetchData]);
+
+  const scaffolding = useMemo(
+    () => (article ? evaluatePublicationReadiness(article).scaffolding : null),
+    [article],
+  );
 
   if (loadingData) {
     return (
@@ -166,19 +183,48 @@ export const ArticleInfo = () => {
   if (!article) return null;
 
   const authors = article.authors || [];
+  const canonicalUrl = `https://www.ijsds.org/article/${buildArticleSlug(article)}`;
 
   const handleBibTeXDownload = () => {
     downloadBibTeX(article);
     toast({ title: "Citation Exported", description: "BibTeX file has been saved to your downloads." });
   };
 
+  const handleCopyApaCitation = async () => {
+    if (!scaffolding) return;
+    try {
+      await navigator.clipboard.writeText(scaffolding.apa7Citation);
+      toast({ title: "APA 7th citation copied" });
+    } catch {
+      toast({ title: "Copy failed", description: "Select and copy the citation text manually.", variant: "destructive" });
+    }
+  };
+
+  const handleShare = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: article.title, url: canonicalUrl });
+        return;
+      }
+      await navigator.clipboard.writeText(canonicalUrl);
+      toast({ title: "Article link copied", description: canonicalUrl });
+    } catch {
+      // user cancelled native share dialog
+    }
+  };
+
   const pubDate = article.publication_date
     ? new Date(article.publication_date).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+    : null;
+
+  const receivedDate = article.submission_date
+    ? new Date(article.submission_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
     : null;
 
   const volIssue = [
     article.volume ? `Volume ${article.volume}` : null,
     article.issue ? `Issue ${article.issue}` : null,
+    article.page_start && article.page_end ? `pp. ${article.page_start}–${article.page_end}` : null,
     pubDate,
   ].filter(Boolean).join(' • ');
 
@@ -187,17 +233,16 @@ export const ArticleInfo = () => {
       <Helmet>
         <title>{article.title} | IJSDS</title>
         {/* Two route patterns (/article/:slug and /articles/:slug) render this
-            page — always canonicalize to the singular form so they aren't
-            treated as duplicate content. */}
-        <link rel="canonical" href={`https://www.ijsds.org/article/${slug}`} />
+            page — always canonicalize to the canonical DOI/title slug. */}
+        <link rel="canonical" href={canonicalUrl} />
         <meta name="citation_title" content={article.title} />
-        {authors.filter((a: any) => a?.name?.trim()).map((a: any) => (
+        {authors.filter((a) => a?.name?.trim()).map((a) => (
           <meta key={a.name} name="citation_author" content={a.name.trim()} />
         ))}
         <meta name="citation_journal_title" content={JOURNAL_TITLE} />
         <meta name="citation_issn" content="3115-6940" />
         <meta name="citation_issn" content="3115-6932" />
-        <meta name="citation_publisher" content={JOURNAL_TITLE} />
+        <meta name="citation_publisher" content="Rivers State University" />
         <meta name="citation_volume" content={String(article.volume || "")} />
         <meta name="citation_issue" content={String(article.issue || "")} />
         <meta name="citation_publication_date" content={formatCitationDate(article.publication_date)} />
@@ -211,7 +256,7 @@ export const ArticleInfo = () => {
         <meta name="citation_language" content="en" />
         {article.page_start && <meta name="citation_firstpage" content={String(article.page_start)} />}
         {article.page_end && <meta name="citation_lastpage" content={String(article.page_end)} />}
-        <meta name="citation_abstract_html_url" content={`https://www.ijsds.org/article/${slug}`} />
+        <meta name="citation_abstract_html_url" content={canonicalUrl} />
         <meta name="robots" content="index, follow" />
         <meta property="og:title" content={article.title} />
         <meta property="og:description" content={article.abstract || ''} />
@@ -232,19 +277,23 @@ export const ArticleInfo = () => {
             "@type": "ScholarlyArticle",
             "headline": article.title,
             "abstract": article.abstract,
-            "author": authors.map((author: any) => ({
-              "@type": "Person",
-              "name": author.name,
-              "affiliation": author.affiliation ? {
-                "@type": "Organization",
-                "name": author.affiliation
-              } : undefined
-            })),
+            "license": "https://creativecommons.org/licenses/by/4.0/",
+            "author": authors.map((author) => {
+              const orcid = validateAndNormalizeOrcid(author.orcid).normalized;
+              return {
+                "@type": "Person",
+                "name": author.name,
+                ...(orcid ? { "sameAs": orcid } : {}),
+                "affiliation": author.affiliation ? {
+                  "@type": "Organization",
+                  "name": author.affiliation
+                } : undefined
+              };
+            }),
             "datePublished": article.publication_date,
             "publisher": {
               "@type": "Organization",
-              "name": "International Journal of Social Work and Development Studies",
-              "alternateName": "IJSDS"
+              "name": "Rivers State University"
             },
             "isPartOf": {
               "@type": "Periodical",
@@ -282,17 +331,31 @@ export const ArticleInfo = () => {
             {/* Authors & Affiliations */}
             <div className="flex flex-col gap-4 mb-8">
               <div className="flex flex-wrap gap-x-5 gap-y-2">
-                {authors.map((author: any, idx: number) => (
-                  <div key={idx} className="group cursor-pointer">
-                    <span className="font-semibold text-base border-b border-transparent group-hover:border-primary transition-colors">
-                      {author.name}
-                    </span>
-                    <sup className="text-primary font-bold">{idx + 1}{idx === 0 && article.corresponding_author_email ? '*' : ''}</sup>
-                  </div>
-                ))}
+                {authors.map((author, idx) => {
+                  const orcidUrl = validateAndNormalizeOrcid(author.orcid).normalized;
+                  return (
+                    <div key={idx} className="inline-flex items-center gap-1.5">
+                      <span className="font-semibold text-base text-stone-900">
+                        {author.name}
+                      </span>
+                      <sup className="text-primary font-bold">{idx + 1}{idx === 0 && article.corresponding_author_email ? '*' : ''}</sup>
+                      {orcidUrl && (
+                        <a
+                          href={orcidUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`ORCID: ${orcidUrl}`}
+                          className="text-[10px] font-mono text-emerald-700 border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 hover:bg-emerald-100 transition-colors"
+                        >
+                          ORCID
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               <div className="space-y-2 text-sm text-stone-500 font-medium leading-relaxed max-w-2xl">
-                {authors.map((author: any, idx: number) => (
+                {authors.map((author, idx) => (
                   <p key={idx}>{idx + 1}. {author.affiliation || "Faculty of Social Sciences"}</p>
                 ))}
                 {article.corresponding_author_email && (
@@ -359,15 +422,56 @@ export const ArticleInfo = () => {
               </div>
             )}
 
+            {/* Canonical APA 7th Citation & Open Access Rights */}
+            {scaffolding && (
+              <div className="mb-10 bg-white border border-stone-200 p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-stone-500">
+                    How to Cite (APA 7th)
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyApaCitation}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    Copy citation
+                  </button>
+                </div>
+                <p className="text-sm text-stone-700 leading-relaxed select-all">
+                  {scaffolding.apa7Citation}
+                </p>
+                <p className="pt-2 border-t border-stone-100 text-xs text-stone-500">
+                  {scaffolding.copyrightNotice}{" "}
+                  <a
+                    href={scaffolding.licenseUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary underline underline-offset-2"
+                  >
+                    CC BY 4.0
+                  </a>
+                </p>
+              </div>
+            )}
+
             {/* Article Footer */}
             <div className="mt-10 pt-10 border-t border-stone-100 flex justify-between items-center">
-              <div className="flex gap-4">
-                <button className="flex items-center gap-2 text-stone-500 hover:text-primary transition-colors">
-                  <Bookmark className="w-5 h-5" />
-                  <span className="text-xs font-bold uppercase tracking-wider">Save</span>
+              <div className="flex gap-5">
+                <button
+                  type="button"
+                  onClick={handleCopyApaCitation}
+                  className="flex items-center gap-2 text-stone-500 hover:text-primary transition-colors"
+                >
+                  <Copy className="w-4 h-4" />
+                  <span className="text-xs font-bold uppercase tracking-wider">Copy APA 7</span>
                 </button>
-                <button className="flex items-center gap-2 text-stone-500 hover:text-primary transition-colors">
-                  <Share2 className="w-5 h-5" />
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className="flex items-center gap-2 text-stone-500 hover:text-primary transition-colors"
+                >
+                  <Share2 className="w-4 h-4" />
                   <span className="text-xs font-bold uppercase tracking-wider">Share</span>
                 </button>
               </div>
@@ -392,11 +496,17 @@ export const ArticleInfo = () => {
                     className="w-full py-3 border border-stone-200 text-primary text-sm font-semibold flex items-center justify-center gap-2.5 hover:bg-primary/5 transition-colors"
                   >
                     <Quote className="w-4 h-4" />
-                    Cite this article
+                    Export BibTeX
                   </button>
                 </div>
 
                 <div className="mt-6 space-y-3 border-t border-stone-100 pt-6">
+                  {receivedDate && (
+                    <div className="flex justify-between text-sm items-center">
+                      <span className="text-stone-500">Submitted</span>
+                      <span className="font-medium text-stone-800">{receivedDate}</span>
+                    </div>
+                  )}
                   {pubDate && (
                     <div className="flex justify-between text-sm items-center">
                       <span className="text-stone-500">Published</span>
@@ -412,9 +522,23 @@ export const ArticleInfo = () => {
                   {(article.volume || article.issue) && (
                     <div className="flex justify-between text-sm items-center">
                       <span className="text-stone-500">Issue</span>
-                      <span className="font-bold">Vol {article.volume || '—'}, Iss {article.issue || '—'}</span>
+                      <span className="font-bold">
+                        Vol {article.volume || '—'}, Iss {article.issue || '—'}
+                        {article.page_start && article.page_end ? ` (pp. ${article.page_start}–${article.page_end})` : ''}
+                      </span>
                     </div>
                   )}
+                  <div className="flex justify-between text-sm items-center">
+                    <span className="text-stone-500">License</span>
+                    <a
+                      href="https://creativecommons.org/licenses/by/4.0/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-primary hover:underline"
+                    >
+                      CC BY 4.0
+                    </a>
+                  </div>
                 </div>
               </div>
 

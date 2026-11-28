@@ -42,7 +42,7 @@ export const ARTICLE_TYPES = [
 
 export const FEES = {
   summary:
-    "IJSDS charges a two-part article processing charge of NGN 30,500 in total: an NGN 5,000 evaluation fee at submission and an NGN 25,500 publication fee payable only after the paper is accepted. Full or partial fee waivers are available to authors who cannot pay, including researchers in lower-income countries.",
+    "IJSDS charges a two-part article processing charge of NGN 30,500 in total (no extra AI or submission-revision fees): an NGN 5,000 evaluation fee at submission and an NGN 25,500 publication fee payable only after editorial acceptance prior to the monthly 28th batch release. Full or partial fee waivers are available to authors who cannot pay, including researchers in lower-income countries.",
   url: `${SITE_URL}/openAccess`,
 };
 
@@ -106,7 +106,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: "Can I use AI tools when writing my manuscript?",
-    a: "Yes, as long as you disclose which tools you used and for what. Undisclosed AI use found later is treated as a transparency breach. Editors and reviewers never use AI to judge the merit of your work.",
+    a: "Yes, as long as you include an explicit AI-use disclosure stating which tools you used and for what (or that none were used). IJSDS does not auto-reject papers with black-box AI detectors. Internally, IJSDS uses commercial no-training AI tools only for bounded formatting checks, citation verification, anonymized reviewer matching, and human-approved copyedit/proof QA — never to judge scholarly merit or make editorial decisions.",
   },
   {
     q: "How do I submit?",

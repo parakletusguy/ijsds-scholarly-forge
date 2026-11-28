@@ -1,10 +1,20 @@
 import { useState, useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { useAuth } from "@/hooks/useAuth";
-import { getProfile, updateProfile } from "@/lib/profileService";
+import { getProfile, updateProfile, getMyProfileSetupRequests } from "@/lib/profileService";
 import { ReviewerApplicationDialog } from "@/components/reviewer/ReviewerApplicationDialog";
+import { ProfileSetupAssistanceDialog } from "@/components/profile/ProfileSetupAssistanceDialog";
+import { VerificationBadge } from "@/components/profile/VerificationBadge";
+import {
+  getProfileVerificationStatus,
+  isInstitutionalEmail,
+  isValidGoogleScholarUrl,
+  isValidOrcidFormat,
+  isValidResearchGateUrl,
+} from "@/lib/profileVerification";
 import { getMyReviewerApplications, type ReviewerApplication } from "@/lib/reviewerApplicationService";
-import { Profile as ProfileData } from "@/types/profile";
+import { Profile as ProfileData, type ProfileSetupRequest } from "@/types/profile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,6 +38,9 @@ import {
   CalendarDays,
   AlertCircle,
   ShieldAlert,
+  Mail,
+  ExternalLink,
+  Sparkles,
 } from "lucide-react";
 
 const LABEL = "text-[10px] font-bold uppercase tracking-[0.2em] text-stone-400";
@@ -54,26 +67,51 @@ function formatDate(iso?: string) {
 }
 
 export const Profile = () => {
-  const { user } = useAuth();
+  const { user, refreshAuth } = useAuth();
   const { toast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupRequests, setSetupRequests] = useState<ProfileSetupRequest[]>([]);
 
   const [form, setForm] = useState({
     full_name: "",
     affiliation: "",
     bio: "",
+    institutional_email: "",
     orcid_id: "",
+    google_scholar_url: "",
+    researchgate_url: "",
     email_notifications_enabled: true,
     deadline_reminder_days: 3,
   });
 
   useEffect(() => {
-    if (user) fetchProfile();
+    if (user) {
+      fetchProfile();
+      getMyProfileSetupRequests()
+        .then(setSetupRequests)
+        .catch(() => {});
+    }
   }, [user]);
+
+  useEffect(() => {
+    if (loading || !profile) return;
+    if (searchParams.get("verify") === "1") {
+      setEditing(true);
+      setTimeout(() => {
+        document.getElementById("verification-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+      setSearchParams({}, { replace: true });
+    } else if (searchParams.get("setup") === "1") {
+      setSetupOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [loading, profile, searchParams, setSearchParams]);
 
   const fetchProfile = async () => {
     if (!user) return;
@@ -84,7 +122,10 @@ export const Profile = () => {
         full_name: data.full_name ?? "",
         affiliation: data.affiliation ?? "",
         bio: data.bio ?? "",
+        institutional_email: data.institutional_email ?? "",
         orcid_id: data.orcid_id ?? "",
+        google_scholar_url: data.google_scholar_url ?? "",
+        researchgate_url: data.researchgate_url ?? "",
         email_notifications_enabled: data.email_notifications_enabled ?? true,
         deadline_reminder_days: data.deadline_reminder_days ?? 3,
       });
@@ -101,11 +142,34 @@ export const Profile = () => {
 
   const handleSave = async () => {
     if (!user || !profile) return;
-    const orcidRegex = /^(\d{4}-\d{4}-\d{4}-\d{3}[\dX])$/;
-    if (form.orcid_id && !orcidRegex.test(form.orcid_id)) {
+    if (form.institutional_email.trim() && !isInstitutionalEmail(form.institutional_email)) {
+      toast({
+        title: "Invalid institutional email",
+        description: "Use an official university or institute email (not Gmail, Yahoo, or Outlook).",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (form.orcid_id.trim() && !isValidOrcidFormat(form.orcid_id)) {
       toast({
         title: "Invalid ORCID iD",
         description: "It should look like 0000-0000-0000-0000.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (form.google_scholar_url.trim() && !isValidGoogleScholarUrl(form.google_scholar_url)) {
+      toast({
+        title: "Invalid Google Scholar link",
+        description: "Enter your Google Scholar profile URL (https://scholar.google.com/citations?user=…).",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (form.researchgate_url.trim() && !isValidResearchGateUrl(form.researchgate_url)) {
+      toast({
+        title: "Invalid ResearchGate link",
+        description: "Enter your ResearchGate profile URL (https://www.researchgate.net/profile/…).",
         variant: "destructive",
       });
       return;
@@ -116,17 +180,21 @@ export const Profile = () => {
         full_name: form.full_name,
         affiliation: form.affiliation,
         bio: form.bio,
-        orcid_id: form.orcid_id,
+        institutional_email: form.institutional_email.trim(),
+        orcid_id: form.orcid_id.trim(),
+        google_scholar_url: form.google_scholar_url.trim(),
+        researchgate_url: form.researchgate_url.trim(),
         email_notifications_enabled: form.email_notifications_enabled,
         deadline_reminder_days: form.deadline_reminder_days,
       });
       setProfile(updated);
+      refreshAuth(updated);
       setEditing(false);
       toast({ title: "Profile updated", description: "Your changes have been saved." });
-    } catch {
+    } catch (err) {
       toast({
         title: "Couldn't save",
-        description: "Something went wrong. Please try again.",
+        description: err instanceof Error ? err.message : "Something went wrong. Please try again.",
         variant: "destructive",
       });
     } finally {
@@ -140,7 +208,10 @@ export const Profile = () => {
       full_name: profile.full_name ?? "",
       affiliation: profile.affiliation ?? "",
       bio: profile.bio ?? "",
+      institutional_email: profile.institutional_email ?? "",
       orcid_id: profile.orcid_id ?? "",
+      google_scholar_url: profile.google_scholar_url ?? "",
+      researchgate_url: profile.researchgate_url ?? "",
       email_notifications_enabled: profile.email_notifications_enabled ?? true,
       deadline_reminder_days: profile.deadline_reminder_days ?? 3,
     });
@@ -230,9 +301,12 @@ export const Profile = () => {
             </div>
 
             <div className="flex-1 min-w-0">
-              <h1 className="font-headline text-2xl text-stone-900 leading-tight truncate">
-                {profile.full_name || "Unnamed"}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-headline text-2xl text-stone-900 leading-tight truncate">
+                  {profile.full_name || "Unnamed"}
+                </h1>
+                <VerificationBadge profile={profile} />
+              </div>
               <p className="text-sm text-stone-500 truncate mt-0.5">{profile.email}</p>
               <div className="flex flex-wrap items-center gap-1.5 mt-3">
                 {roleChips.map((r) => (
@@ -274,6 +348,242 @@ export const Profile = () => {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* ── Main column ────────────────────────────────────────── */}
             <div className="lg:col-span-2 space-y-6">
+              {/* Scholarly Verification */}
+              {(() => {
+                const vStatus = getProfileVerificationStatus(profile);
+                const latestSetup = setupRequests[0] ?? null;
+                return (
+                  <section id="verification-section" className={`${CARD} p-6`}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                      <div>
+                        <h2 className="font-headline text-lg text-stone-900 flex items-center gap-2">
+                          <BadgeCheck size={18} className={vStatus.isVerified ? "text-emerald-600" : "text-primary"} />
+                          Researcher Verification
+                        </h2>
+                        <p className="text-xs text-stone-500 mt-1">
+                          Link all four scholarly profiles below to earn your Verified Researcher badge on IJSDS.
+                        </p>
+                      </div>
+                      <VerificationBadge profile={profile} size="md" />
+                    </div>
+
+                    <div className="mb-5">
+                      <div className="flex items-center justify-between text-[11px] text-stone-500 mb-1.5">
+                        <span>Verification progress</span>
+                        <span className="font-semibold text-stone-800">
+                          {vStatus.completedCount} of {vStatus.totalCount} linked
+                        </span>
+                      </div>
+                      <div className="h-1.5 bg-stone-100 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-500 ${
+                            vStatus.isVerified ? "bg-emerald-600" : "bg-primary"
+                          }`}
+                          style={{ width: `${(vStatus.completedCount / vStatus.totalCount) * 100}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-4">
+                      {/* 1. Institutional Email */}
+                      <div className="p-3.5 border border-stone-200 bg-stone-50/50">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Label htmlFor="institutional-email-input" className={`${LABEL} flex items-center gap-1.5`}>
+                            <Mail size={12} className="text-primary" /> Institutional Email
+                          </Label>
+                          {vStatus.items[0].completed ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-emerald-700">
+                              <CheckCircle2 size={12} /> Linked
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-700">Required</span>
+                          )}
+                        </div>
+                        {editing ? (
+                          <Input
+                            id="institutional-email-input"
+                            type="email"
+                            value={form.institutional_email}
+                            onChange={(e) => setForm((p) => ({ ...p, institutional_email: e.target.value }))}
+                            placeholder="name@university.edu.ng"
+                            className={`${field} bg-white`}
+                          />
+                        ) : (
+                          <p className="text-sm text-stone-800">
+                            {vStatus.items[0].value || <span className="text-stone-400">Not linked yet</span>}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* 2. ORCID iD */}
+                      <div className="p-3.5 border border-stone-200 bg-stone-50/50">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Label htmlFor="orcid-input" className={`${LABEL} flex items-center gap-1.5`}>
+                            <Globe size={12} className="text-primary" /> ORCID iD
+                          </Label>
+                          {vStatus.items[1].completed ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-emerald-700">
+                              <CheckCircle2 size={12} /> Linked
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-700">Required</span>
+                          )}
+                        </div>
+                        {editing ? (
+                          <Input
+                            id="orcid-input"
+                            value={form.orcid_id}
+                            onChange={(e) => setForm((p) => ({ ...p, orcid_id: e.target.value }))}
+                            placeholder="0000-0000-0000-0000"
+                            className={`${field} bg-white`}
+                          />
+                        ) : (
+                          <p className="text-sm">
+                            {profile.orcid_id ? (
+                              <a
+                                href={`https://orcid.org/${profile.orcid_id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary hover:underline inline-flex items-center gap-1"
+                              >
+                                {profile.orcid_id} <ExternalLink size={12} />
+                              </a>
+                            ) : (
+                              <span className="text-stone-400">Not linked yet</span>
+                            )}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* 3. Google Scholar */}
+                      <div className="p-3.5 border border-stone-200 bg-stone-50/50">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Label htmlFor="google-scholar-input" className={`${LABEL} flex items-center gap-1.5`}>
+                            <GraduationCap size={12} className="text-primary" /> Google Scholar Profile
+                          </Label>
+                          {vStatus.items[2].completed ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-emerald-700">
+                              <CheckCircle2 size={12} /> Linked
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-700">Required</span>
+                          )}
+                        </div>
+                        {editing ? (
+                          <Input
+                            id="google-scholar-input"
+                            type="url"
+                            value={form.google_scholar_url}
+                            onChange={(e) => setForm((p) => ({ ...p, google_scholar_url: e.target.value }))}
+                            placeholder="https://scholar.google.com/citations?user=…"
+                            className={`${field} bg-white`}
+                          />
+                        ) : (
+                          <p className="text-sm truncate">
+                            {profile.google_scholar_url ? (
+                              <a
+                                href={profile.google_scholar_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary hover:underline inline-flex items-center gap-1"
+                              >
+                                {profile.google_scholar_url} <ExternalLink size={12} />
+                              </a>
+                            ) : (
+                              <span className="text-stone-400">Not linked yet</span>
+                            )}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* 4. ResearchGate */}
+                      <div className="p-3.5 border border-stone-200 bg-stone-50/50">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <Label htmlFor="researchgate-input" className={`${LABEL} flex items-center gap-1.5`}>
+                            <BookOpen size={12} className="text-primary" /> ResearchGate Profile
+                          </Label>
+                          {vStatus.items[3].completed ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-emerald-700">
+                              <CheckCircle2 size={12} /> Linked
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-700">Required</span>
+                          )}
+                        </div>
+                        {editing ? (
+                          <Input
+                            id="researchgate-input"
+                            type="url"
+                            value={form.researchgate_url}
+                            onChange={(e) => setForm((p) => ({ ...p, researchgate_url: e.target.value }))}
+                            placeholder="https://www.researchgate.net/profile/…"
+                            className={`${field} bg-white`}
+                          />
+                        ) : (
+                          <p className="text-sm truncate">
+                            {profile.researchgate_url ? (
+                              <a
+                                href={profile.researchgate_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-primary hover:underline inline-flex items-center gap-1"
+                              >
+                                {profile.researchgate_url} <ExternalLink size={12} />
+                              </a>
+                            ) : (
+                              <span className="text-stone-400">Not linked yet</span>
+                            )}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {!editing && !vStatus.isVerified && (
+                      <div className="mt-4 flex justify-end">
+                        <button
+                          onClick={() => setEditing(true)}
+                          className="inline-flex items-center gap-2 h-9 px-4 bg-primary hover:bg-[#7a2d11] text-white text-[10px] font-bold uppercase tracking-widest transition-colors"
+                        >
+                          <Pencil size={12} /> Link Profiles Now
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Paid ₦5,000 Guided Setup Assistance Note */}
+                    {!vStatus.isVerified && (
+                      <div className="mt-5 p-4 bg-primary/5 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="flex items-start gap-3">
+                          <Sparkles size={17} className="text-primary shrink-0 mt-0.5" />
+                          <div>
+                            <p className="text-sm font-semibold text-stone-900">
+                              Need help setting up your accounts?
+                            </p>
+                            <p className="text-xs text-stone-600 leading-relaxed mt-0.5">
+                              Don&apos;t have an Institutional Email, ORCID, Google Scholar, or ResearchGate
+                              profile yet? Submit a guided setup request for a one-time{" "}
+                              <strong className="text-stone-900">₦5,000</strong> fee and our team will
+                              help you set up and link them.
+                            </p>
+                            {latestSetup && (
+                              <p className="text-[11px] font-semibold text-emerald-700 mt-1.5">
+                                Active request on file ({latestSetup.status}) · Ref: {latestSetup.payment_reference}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSetupOpen(true)}
+                          className="inline-flex items-center justify-center gap-2 h-10 px-4 border border-primary bg-white hover:bg-primary hover:text-white text-primary text-[10px] font-bold uppercase tracking-widest transition-colors shrink-0"
+                        >
+                          Request Setup (₦5,000)
+                        </button>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+
               {/* Personal information */}
               <section className={`${CARD} p-6`}>
                 <h2 className="font-headline text-lg text-stone-900 mb-6 flex items-center gap-2">
@@ -576,8 +886,18 @@ export const Profile = () => {
         defaults={{ full_name: profile.full_name, orcid_id: profile.orcid_id }}
         onSubmitted={async () => {
           if (!user) return;
-          setProfile(await getProfile(user.id));
+          const refreshed = await getProfile(user.id);
+          setProfile(refreshed);
+          refreshAuth(refreshed);
           getMyReviewerApplications().then((a) => setLastApplication(a[0] ?? null)).catch(() => {});
+        }}
+      />
+      <ProfileSetupAssistanceDialog
+        open={setupOpen}
+        onOpenChange={setSetupOpen}
+        profile={profile}
+        onSubmitted={() => {
+          getMyProfileSetupRequests().then(setSetupRequests).catch(() => {});
         }}
       />
     </div>

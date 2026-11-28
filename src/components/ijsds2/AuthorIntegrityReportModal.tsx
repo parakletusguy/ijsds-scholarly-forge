@@ -54,8 +54,12 @@ export const AuthorIntegrityReportModal: React.FC<AuthorIntegrityReportModalProp
     try {
       await setRecommendationSelected(id, !current);
       setSelected((prev) => ({ ...prev, [id]: !current }));
-    } catch (e: any) {
-      toast({ title: "Couldn't save your choice", description: e?.message, variant: "destructive" });
+    } catch (e: unknown) {
+      toast({
+        title: "Couldn't save your choice",
+        description: e instanceof Error ? e.message : "Please try again.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -125,6 +129,57 @@ export const AuthorIntegrityReportModal: React.FC<AuthorIntegrityReportModalProp
                 <li key={idx}>{action}</li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {/* Stage 2F Editorial Synthesis & Stage 2A Scope/Anonymization Screening */}
+        {(report.aiSynthesis || report.aiScreening) && (
+          <div className="border rounded-lg p-4 space-y-3 bg-[#fdf9f5]/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold flex items-center gap-1.5">
+                <Sparkles className="h-4 w-4 text-primary" /> Editorial Screening &amp; Guidance Summary
+              </h4>
+              {report.aiScreening && (
+                <Badge variant="outline" className="text-xs">
+                  {report.aiScreening.inScope ? "Within IJSDS Scope" : "Scope Check Needed"} ·{" "}
+                  {report.aiScreening.articleType.replace(/_/g, " ")}
+                </Badge>
+              )}
+            </div>
+            {report.aiSynthesis?.executiveSummary && (
+              <p className="text-xs text-stone-700 leading-relaxed">{report.aiSynthesis.executiveSummary}</p>
+            )}
+            {report.aiScreening && report.aiScreening.anonymizationIssues.length > 0 && (
+              <div className="p-2.5 rounded border border-amber-300 bg-amber-50 text-xs text-amber-900 space-y-1">
+                <p className="font-semibold">Blind-review anonymization flags:</p>
+                <ul className="list-disc list-inside space-y-0.5">
+                  {report.aiScreening.anonymizationIssues.map((a, i) => (
+                    <li key={i}>
+                      <span className="font-mono">&ldquo;{a.quotedSpan}&rdquo;</span> — {a.issue}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {report.aiSynthesis && report.aiSynthesis.authorGuidance.length > 0 && (
+              <ul className="space-y-1.5 text-xs text-stone-700">
+                {report.aiSynthesis.authorGuidance.map((g, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <Badge variant="secondary" className="text-[10px] uppercase shrink-0">
+                      {g.priority}
+                    </Badge>
+                    <span>
+                      <strong className="text-stone-900">{g.category}:</strong> {g.guidance}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {report.aiSynthesis?.editorNotes && (
+              <div className="pt-2 border-t border-stone-200 text-xs text-stone-600">
+                <strong className="text-stone-800">Editor-only note:</strong> {report.aiSynthesis.editorNotes}
+              </div>
+            )}
           </div>
         )}
 

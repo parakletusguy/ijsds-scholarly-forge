@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -38,7 +38,7 @@ export const AutomatedReviewerMatchingInterface = ({ submissionId, onAssigned }:
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -51,16 +51,16 @@ export const AutomatedReviewerMatchingInterface = ({ submissionId, onAssigned }:
       setState(s?.current_state ?? null);
       setGatesEnforced(s?.payment_gates_enforced !== false);
       setSelected([]);
-    } catch (e: any) {
-      setError(e?.message ?? 'Could not load reviewer matches.');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Could not load reviewer matches.');
     } finally {
       setLoading(false);
     }
-  };
+  }, [submissionId]);
 
   useEffect(() => {
     if (submissionId) load();
-  }, [submissionId]);
+  }, [submissionId, load]);
 
   const canAssign = !gatesEnforced || state === null || ASSIGNABLE.includes(state);
 
@@ -74,8 +74,12 @@ export const AutomatedReviewerMatchingInterface = ({ submissionId, onAssigned }:
       toast({ title: 'Reviewers assigned', description: `${selected.length} reviewer(s) invited by email.` });
       onAssigned?.();
       await load();
-    } catch (e: any) {
-      toast({ title: "Couldn't assign reviewers", description: e?.message ?? 'Please try again.', variant: 'destructive' });
+    } catch (e: unknown) {
+      toast({
+        title: "Couldn't assign reviewers",
+        description: e instanceof Error ? e.message : 'Please try again.',
+        variant: 'destructive',
+      });
     } finally {
       setAssigning(false);
     }
@@ -168,16 +172,20 @@ export const AutomatedReviewerMatchingInterface = ({ submissionId, onAssigned }:
               {matches.map((c) => {
                 const isSelected = selected.includes(c.userId);
                 const atCap = c.activeLoad >= MAX_LOAD;
+                const conflictBlocked =
+                  c.conflictStatus === 'CONFIRMED' || c.conflictStatus === 'UNRESOLVED';
+                const conflictSuspected = c.conflictStatus === 'SUSPECTED';
+                const disabled = atCap || conflictBlocked || !canAssign;
                 return (
                   <label
                     key={c.userId}
                     className={`flex items-start gap-3 rounded-lg border p-4 transition-colors ${
-                      atCap ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                      disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
                     } ${isSelected ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/30'}`}
                   >
                     <Checkbox
                       checked={isSelected}
-                      disabled={atCap || !canAssign}
+                      disabled={disabled}
                       onCheckedChange={() => toggle(c.userId)}
                       className="mt-1"
                     />
@@ -190,7 +198,34 @@ export const AutomatedReviewerMatchingInterface = ({ submissionId, onAssigned }:
                         <Badge variant={c.activeLoad === 0 ? 'secondary' : 'outline'} className="text-[11px]">
                           {c.activeLoad}/{MAX_LOAD} active reviews
                         </Badge>
+                        {c.conflictStatus === 'CLEAR' && (
+                          <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px]">
+                            COI Clear
+                          </Badge>
+                        )}
+                        {conflictSuspected && (
+                          <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 text-[10px]">
+                            Suspected COI — editor review
+                          </Badge>
+                        )}
+                        {conflictBlocked && (
+                          <Badge variant="destructive" className="text-[10px]">
+                            COI Blocked ({c.conflictStatus})
+                          </Badge>
+                        )}
                       </div>
+                      {c.componentScores && (
+                        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-mono text-stone-500">
+                          <span>Topic {(c.componentScores.topic * 100).toFixed(0)}%</span>
+                          <span>Methods {(c.componentScores.methodologicalFit * 100).toFixed(0)}%</span>
+                          <span>Context {(c.componentScores.contextLanguage * 100).toFixed(0)}%</span>
+                          <span>Avail {(c.componentScores.availability * 100).toFixed(0)}%</span>
+                          <span>Load {(c.componentScores.load * 100).toFixed(0)}%</span>
+                        </div>
+                      )}
+                      {c.matchingRationale && (
+                        <p className="text-xs text-stone-600 leading-relaxed">{c.matchingRationale}</p>
+                      )}
                       {(c.affiliation || c.email) && (
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                           {c.affiliation && (

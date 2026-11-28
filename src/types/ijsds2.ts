@@ -61,6 +61,35 @@ export interface ManuscriptStatus {
   }>;
 }
 
+export interface Stage2AiScreening {
+  inScope: boolean;
+  scopeRationale: string;
+  articleType: string;
+  anonymizationIssues: Array<{ quotedSpan: string; issue: string }>;
+  disclosures: {
+    ethicsStatus: string;
+    conflictStatus: string;
+    fundingStatus: string;
+    aiUseStatus: string;
+  };
+  structuralFindings: Array<{
+    section: string;
+    status: string;
+    note: string;
+    quotedEvidence: string;
+  }>;
+}
+
+export interface Stage2AiSynthesis {
+  executiveSummary: string;
+  authorGuidance: Array<{
+    priority: 'high' | 'medium' | 'low';
+    category: string;
+    guidance: string;
+  }>;
+  editorNotes?: string | null;
+}
+
 export interface AuthorAuditReport {
   auditId: string;
   manuscriptId: string;
@@ -69,6 +98,8 @@ export interface AuthorAuditReport {
   decision: AuditOutcome | null;
   reasonCodes: string[];
   requiredActions: string[];
+  aiScreening?: Stage2AiScreening | null;
+  aiSynthesis?: Stage2AiSynthesis | null;
   plagiarism: {
     risk: string | null;
     provider: string | null;
@@ -143,6 +174,16 @@ export interface MonthlyBatchReleaseResult {
   skipped: Array<{ manuscriptId: string; reason: string }>;
 }
 
+export interface ReviewerMatchComponentScores {
+  topic: number;
+  methodologicalFit: number;
+  contextLanguage: number;
+  availability: number;
+  load: number;
+}
+
+export type ReviewerConflictStatus = 'CLEAR' | 'SUSPECTED' | 'UNRESOLVED' | 'CONFIRMED';
+
 export interface ReviewerMatchCandidate {
   reviewerId: string;
   userId: string;
@@ -152,6 +193,11 @@ export interface ReviewerMatchCandidate {
   similarity: number;
   expertiseKeywords: string[];
   activeLoad: number;
+  /** PRD v2.4.2-PROD Stage 3D explainable score components (35/30/15/10/10 default weights). */
+  componentScores?: ReviewerMatchComponentScores | null;
+  /** PRD v2.4.2-PROD Stage 3C conflict-screen status; SUSPECTED/UNRESOLVED/CONFIRMED cannot be auto-assigned. */
+  conflictStatus?: ReviewerConflictStatus;
+  matchingRationale?: string | null;
 }
 
 export interface ReviewerReferralProfile {
@@ -160,4 +206,205 @@ export interface ReviewerReferralProfile {
   active_load: number;
   is_available: boolean;
   expertise_keywords: string[];
+}
+
+// ── PRD v2.4.2-PROD: Multi-Provider Direct-API Cascade & Metering ──────────
+
+export type AiProvider = 'openai' | 'anthropic' | 'google' | 'deterministic';
+
+export type AiWorkflowTask =
+  | 'stage2a_screening'
+  | 'stage2e_embeddings'
+  | 'stage2f_synthesis'
+  | 'stage3a_profile'
+  | 'stage4a_analysis'
+  | 'stage4c_synthesis'
+  | 'stage4e_revision_verify'
+  | 'stage6a_copyedit'
+  | 'stage6b_template_select'
+  | 'stage6c_layout_plan'
+  | 'stage6e_visual_qa';
+
+export interface AiTaskRouteConfig {
+  provider: AiProvider;
+  model: string;
+  fallbackProvider?: AiProvider | null;
+  fallbackModel?: string | null;
+  promptVersion: string;
+  useBatchApi?: boolean;
+  enabled: boolean;
+  maxCostUsd: number;
+}
+
+export interface AiRoutingConfig {
+  routes: Record<AiWorkflowTask, AiTaskRouteConfig>;
+  perManuscriptCapUsd: number;
+  shadowModeStages: Array<'stage2' | 'stage3' | 'stage4' | 'stage6'>;
+  requireCommercialPaidTier: boolean;
+}
+
+export interface AiTaskRunRecord {
+  id: string;
+  versionId: string;
+  stage: 'stage2' | 'stage3' | 'stage4' | 'stage6';
+  task: AiWorkflowTask;
+  attempt: number;
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  provider: AiProvider;
+  model: string;
+  promptVersion: string;
+  policyVersion: string;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens?: number;
+  costUsd: number;
+  latencyMs: number;
+  createdAt: string;
+}
+
+// ── PRD v2.4.2-PROD: Stage 6 Publication Design, Final Edit & QA ───────────
+
+export type ProductionSubstate =
+  | 'TEMPLATE_PENDING'
+  | 'DESIGNING'
+  | 'RENDERING'
+  | 'QA'
+  | 'PROOF_PENDING'
+  | 'APPROVED'
+  | 'FAILED'
+  | 'MANUAL_REVIEW';
+
+export type TemplateStatus = 'DRAFT' | 'APPROVED' | 'ACTIVE' | 'RETIRED';
+
+export interface PublicationTemplate {
+  id: string;
+  version: string;
+  variant: string;
+  rendererVersion: string;
+  status: TemplateStatus;
+  approvedBy: string | null;
+  approvedAt: string | null;
+  goldenPageKeys: string[];
+}
+
+export type CopyeditCategory =
+  | 'grammar'
+  | 'apa7'
+  | 'doi_enrichment'
+  | 'numeric_consistency'
+  | 'terminology'
+  | 'structure'
+  | 'missing_declaration';
+
+export type CopyeditProposalStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface CopyeditProposal {
+  id: string;
+  blockId: string;
+  section: string;
+  category: CopyeditCategory;
+  severity: 'blocker' | 'recommended' | 'suggestion';
+  originalQuote: string;
+  proposedText: string;
+  rationale: string;
+  verifiedSourceDoi?: string | null;
+  confidence: number;
+  status: CopyeditProposalStatus;
+  reviewedBy?: string | null;
+  reviewedAt?: string | null;
+}
+
+export interface CopyeditRunSummary {
+  runId: string;
+  articleId: string;
+  manuscriptVersionId?: string | null;
+  provider: AiProvider;
+  model: string;
+  promptVersion: string;
+  status: 'PENDING' | 'COMPLETED' | 'LOCKED' | 'FAILED';
+  approvedCopyeditHash: string | null;
+  lockedBy: string | null;
+  lockedAt: string | null;
+  proposals: CopyeditProposal[];
+  createdAt: string;
+}
+
+export interface PublicationArtefact {
+  id: string;
+  productionRunId: string;
+  type: 'PROOF_PDF' | 'FINAL_PDF' | 'JATS_XML' | 'ISSUE_PDF';
+  objectKey: string;
+  signedUrl?: string | null;
+  sha256: string;
+  pageCount: number | null;
+  qaStatus: 'PENDING' | 'PASSED' | 'FAILED' | 'MANUAL_REVIEW';
+  createdAt: string;
+}
+
+export interface VisualQaFinding {
+  page: number;
+  severity: 'blocker' | 'warning';
+  category:
+    | 'overflow'
+    | 'collision'
+    | 'blank_page'
+    | 'orphan_heading'
+    | 'broken_table_or_figure'
+    | 'header_footer_mismatch'
+    | 'typography_or_glyph';
+  description: string;
+  locationHint?: string;
+}
+
+export interface ContentPreservationCheck {
+  passed: boolean;
+  approvedCopyeditHash: string;
+  extractedTextMatchRatio: number;
+  missingNumbers: string[];
+  missingReferences: string[];
+  missingTablesOrFigures: string[];
+  metadataMismatchFields: string[];
+}
+
+export interface ProductionQaReport {
+  id: string;
+  productionRunId: string;
+  status: 'PENDING' | 'PASSED' | 'FAILED' | 'MANUAL_REVIEW';
+  contentPreservation: ContentPreservationCheck;
+  visualFindings: VisualQaFinding[];
+  visionProvider?: AiProvider | null;
+  visionModel?: string | null;
+  checkedAt: string;
+}
+
+export interface ProductionApproval {
+  id: string;
+  productionRunId: string;
+  artefactSha256: string;
+  role: 'designer' | 'editor' | 'author';
+  actorId: string;
+  actorName?: string | null;
+  decision: 'APPROVED' | 'REJECTED';
+  reason: string;
+  createdAt: string;
+}
+
+export interface ProductionRun {
+  id: string;
+  articleId: string;
+  manuscriptId?: string | null;
+  versionId?: string | null;
+  runNo: number;
+  substate: ProductionSubstate;
+  templateId: string | null;
+  templateVersion?: string | null;
+  rendererVersion: string | null;
+  acceptedContentHash: string | null;
+  approvedCopyeditHash: string | null;
+  artefacts: PublicationArtefact[];
+  qaReport: ProductionQaReport | null;
+  approvals: ProductionApproval[];
+  totalCostUsd?: number;
+  createdAt: string;
+  updatedAt: string;
 }

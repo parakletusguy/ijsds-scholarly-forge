@@ -46,21 +46,23 @@ export const AiPolicy = () => {
             <h2 className="font-headline text-xl font-bold text-stone-900 tracking-tight mb-3">
               2. What AI tools do — and never do — at IJSDS
             </h2>
-            <p>AI assistance is confined to bounded, non-substantive tasks:</p>
+            <p>AI assistance is strictly confined to bounded, non-substantive operational tasks:</p>
             <ul className="list-disc pl-5 mt-4 space-y-2">
-              <li><strong>Formatting compliance:</strong> checking manuscripts against our style guidelines — word limits, structure, reference formatting, and blind-review preparation.</li>
-              <li><strong>Citation verification:</strong> confirming that a manuscript's own cited sources are real, accurately described, and correctly attributed (restricted as described in Section 4).</li>
-              <li><strong>Language and grammar review:</strong> identifying grammar, clarity, and consistency issues for author or editor attention.</li>
-              <li><strong>Plagiarism-adjacent screening support:</strong> flagging potential unmarked overlap for human confirmation — never a final determination.</li>
+              <li><strong>Pre-screening &amp; formatting compliance (Stage 2A):</strong> checking manuscripts against our scope, structure, word-count, blind-review anonymization, and disclosure guidelines. Adverse findings always require human editorial confirmation.</li>
+              <li><strong>Citation verification (Stage 2D–2E):</strong> resolving bibliography entries against Crossref and OpenAlex and confirming that cited sources are real and accurately represented (restricted as described in Section 4).</li>
+              <li><strong>Anonymized reviewer matching (Stage 3):</strong> extracting topic, methodology, and regional-context tags from anonymized metadata to help editors identify subject experts, subject to strict non-overridable COPE conflict-of-interest exclusions.</li>
+              <li><strong>Final copyediting proposals &amp; visual proof QA (Stage 6):</strong> proposing tracked grammar, APA 7th, and numeric-consistency edits for explicit human acceptance, followed by deterministic typesetting, automated content-preservation checks (verifying zero altered text, statistics, or references), and visual layout inspection before designer and editor sign-off.</li>
             </ul>
             <p className="mt-5 font-semibold text-stone-900">AI is never used to:</p>
             <ul className="list-disc pl-5 mt-3 space-y-2">
               <li>assess scholarly merit, originality, or significance;</li>
-              <li>recommend that a manuscript be accepted, rejected, or revised;</li>
-              <li>generate reviewer comments that substantively evaluate the work.</li>
+              <li>recommend or execute decisions to accept, reject, or request revision of a manuscript;</li>
+              <li>impersonate a peer reviewer or generate substantive peer-review evaluations;</li>
+              <li>fabricate citations, DOIs, funding statements, ethics declarations, or silently rewrite scholarly findings;</li>
+              <li>publish a manuscript autonomously without human proof authorization.</li>
             </ul>
             <p className="mt-4">
-              No AI tool used by IJSDS makes, drafts, or substantively influences a decision to accept, reject, or request revision of a manuscript.
+              IJSDS also does not use automated AI-authorship detectors to reject submissions, as such detectors exhibit high false-positive rates against non-native English researchers. Transparency is governed by mandatory author AI-use disclosures.
             </p>
           </section>
 
@@ -68,11 +70,11 @@ export const AiPolicy = () => {
             <h2 className="font-headline text-xl font-bold text-stone-900 tracking-tight mb-3">
               3. Infrastructure commitment
             </h2>
-            <p>Where authorized, manuscript content is processed only through commercial-tier AI infrastructure, never consumer tools:</p>
+            <p>Where authorized, manuscript content is processed exclusively through direct commercial paid API infrastructure (OpenAI commercial API tier), never consumer or free-tier tools:</p>
             <ul className="list-disc pl-5 mt-4 space-y-2">
-              <li>AI is accessed only under commercial terms of service — never a free or personal consumer account.</li>
-              <li>Manuscript content is never used to train AI models. This is a contractual default, not a setting that could be silently reversed.</li>
-              <li>Data retention is minimized to what the editorial workflow requires and no longer.</li>
+              <li>AI is accessed solely under direct commercial API terms — never a free, personal, or consumer account, and never routed through unvetted third-party free aggregators.</li>
+              <li>Manuscript content is contractually excluded from AI model training by default.</li>
+              <li>Data minimization applies at every stage (blind-review metadata stripped; no external web-browsing tools attached to unpublished manuscript text), and every AI run is logged internally with model and prompt provenance.</li>
             </ul>
           </section>
 
@@ -99,17 +101,15 @@ export const AiPolicy = () => {
 
           <section>
             <h2 className="font-headline text-xl font-bold text-stone-900 tracking-tight mb-3">
-              6. Your consent and choice
+              6. Author consent and manual handling requests
             </h2>
             <p>
-              At submission, before uploading files, you are asked to make a clear choice about AI-assisted formatting and citation-verification support for your manuscript. Both options proceed to submission, and neither choice needs to be justified.
+              At submission, before uploading files, authors acknowledge and consent to the bounded commercial-tier editorial support described in Section 2. Consent is recorded with the submission for editorial governance and is never published or shared with peer reviewers.
             </p>
-            <ul className="list-disc pl-5 mt-4 space-y-2">
-              <li><strong>If you consent,</strong> the bounded tasks in Section 2 may be performed with AI assistance under the safeguards above.</li>
-              <li><strong>If you prefer manual checks,</strong> those same tasks are performed manually by editorial staff instead. This may extend the formatting and citation-verification stage of review, but does not disadvantage your manuscript's substantive consideration in any way — that consideration is always human, regardless of your choice.</li>
-            </ul>
             <p className="mt-3">
-              Your selection is recorded with your submission for editorial reference. It is not published and is not shared with reviewers.
+              If your manuscript involves heightened confidentiality constraints and you require a strictly manual-only screening and production track without AI-assisted tooling, contact{' '}
+              <a href="mailto:editor@ijsds.org" className="text-primary underline underline-offset-4">editor@ijsds.org</a>{' '}
+              before submitting. Manual-track requests do not disadvantage your manuscript's substantive evaluation in any way — scholarly peer review and editorial decisions are always human.
             </p>
           </section>
 

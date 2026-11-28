@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Trash2 } from 'lucide-react';
 import { BatchReleaseBanner } from '@/components/ijsds2/BatchReleaseBanner';
+import { UnverifiedAccountBanner, VerificationBadge } from '@/components/profile/VerificationBadge';
 
 export const Dashboard = () => {
   const { user } = useAuth();
@@ -56,10 +57,10 @@ export const Dashboard = () => {
       await deleteArticle(articleId);
       toast({ title: "Article Deleted", description: "Your submission has been removed." });
       fetchSubmissions();
-    } catch (err: any) {
+    } catch (err: unknown) {
       toast({
         title: "Deletion Failed",
-        description: err?.message ?? "Could not delete the article.",
+        description: err instanceof Error ? err.message : "Could not delete the article.",
         variant: "destructive",
       });
     }
@@ -82,7 +83,7 @@ export const Dashboard = () => {
     }
   };
 
-  const getPaymentColor = (bool:Boolean) => {
+  const getPaymentColor = (bool: boolean) => {
     switch(bool){
       case true:
         return 'bg-green-100 text-green-800'
@@ -122,11 +123,19 @@ export const Dashboard = () => {
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 animate-fade-in-up">
       {/* Welcome Header */}
       <header className="mb-8">
-        <p className="text-primary font-label text-xs uppercase tracking-[0.3em] mb-4">Account Dashboard</p>
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <p className="text-primary font-label text-xs uppercase tracking-[0.3em]">Account Dashboard</p>
+          <VerificationBadge profile={user} />
+        </div>
         <h3 className="text-4xl md:text-5xl font-headline text-stone-900 max-w-2xl leading-tight">
           Manage your research and submissions.
         </h3>
       </header>
+
+      {/* Researcher Verification Banner (shown until all 4 scholarly profiles are linked) */}
+      <div className="mb-6">
+        <UnverifiedAccountBanner profile={user} />
+      </div>
 
       {/* 28-Day Monthly Batch Publication Banner */}
       <div className="mb-12">
@@ -214,7 +223,7 @@ export const Dashboard = () => {
               </div>
             ) : (
               submissions.filter(s => statusFilter === 'all' || s.status === statusFilter).slice(0, 5).map((submission) => {
-                const art = (submission.article as any) || {};
+                const art = (submission.article as Record<string, unknown> | undefined) || {};
                 const borderColor =
                   submission.status === 'accepted' ? 'border-l-green-500' :
                   submission.status === 'rejected' ? 'border-l-red-500' :

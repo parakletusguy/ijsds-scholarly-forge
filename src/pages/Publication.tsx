@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { isAdminUser, isEditorUser } from '@/lib/roleUtils';
 import { useAuth } from '@/hooks/useAuth';
-import { getProcessedArticles, getPublishedArticles, updateArticleStatus } from '@/lib/publicationService';
+import { getProcessedArticles, getPublishedArticles } from '@/lib/publicationService';
+import type { Article as ServiceArticle } from '@/lib/articleService';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,74 +25,25 @@ import { DOIManager } from '@/components/production/DOIManager';
 import { ArticleSectionEditor } from '@/components/production/ArticleSectionEditor';
 import { DOAJExportManager } from '@/components/production/DOAJExportManager';
 import { downloadDoajXml } from '@/lib/doajService';
+import { evaluatePublicationReadiness } from '@/lib/ijsds2/publicationReadiness';
 
 
-interface Article {
-  id: string;
-  title: string;
-  abstract: string;
-  authors: any;
-  status: string;
-  submission_date: string;
-  corresponding_author_email: string;
-  doi?: string;
-  crossrefDoi?: string | null;
-  volume?: number;
-  issue?: number;
-  page_start?: number;
-  page_end?: number;
-  publication_date?: string;
+interface PublicationArticle extends ServiceArticle {
   submission_id?: string;
-  manuscript_file_url?: string;
 }
 
 export const Publication = () => {
   const { user, profile, loading: authLoading } = useAuth();
   const isAdminRole = isAdminUser(profile);
   const { toast } = useToast();
-  const [articles, setArticles] = useState<Article[]>([]);
   const [loading, setLoading] = useState(true);
-  const [updating, setUpdating] = useState(false);
-  const [processed, setProcessed] = useState<Article[] | null>([]);
-  const [published, setPublished] = useState<Article[] | null>([]);
+  const [processed, setProcessed] = useState<PublicationArticle[]>([]);
+  const [published, setPublished] = useState<PublicationArticle[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [bulkVolume, setBulkVolume] = useState('');
-  const [bulkIssue, setBulkIssue] = useState('');
 
   const navigate = useNavigate();
 
-  useEffect(() => {
-    if (authLoading) return;
-    if (!user) { navigate('/auth'); return; }
-    if (isEditorUser(profile)) {
-      setIsAdmin(true);
-    } else if (profile) {
-      toast({ title: "Access denied", description: "You need editor access to view this page.", variant: "destructive" });
-      navigate('/dashboard');
-    }
-  }, [user, profile, authLoading]);
-
-  useEffect(() => {
-    if (isAdmin) {
-      fetchAcceptedArticles();
-    }
-  }, [isAdmin]);
-
-  const formatAuthors = (authors: any) => {
-    if (!authors) return 'Unknown Author';
-    if (typeof authors === 'string') return authors;
-    if (Array.isArray(authors)) {
-      return authors.map(author => {
-        if (typeof author === 'string') return author;
-        if (author.name) return author.name;
-        const name = `${author.firstName || ''} ${author.lastName || ''}`.trim();
-        return name || 'Unknown Author';
-      }).join(', ');
-    }
-    return 'Unknown Author';
-  };
-
-  const fetchAcceptedArticles = async () => {
+  const fetchAcceptedArticles = useCallback(async () => {
     try {
       setLoading(true);
       const [processedData, publishedData] = await Promise.all([
@@ -100,7 +52,9 @@ export const Publication = () => {
       ]);
 
       // The backend returns the article's latest submission — use it directly
-      const withSubmissionId = (article: any): Article => ({
+      const withSubmissionId = (
+        article: ServiceArticle & { submission_id?: string },
+      ): PublicationArticle => ({
         ...article,
         submission_id: article.submission_id ?? article.submissions?.[0]?.id,
       });
@@ -110,7 +64,6 @@ export const Publication = () => {
 
       setProcessed(enrichedProcessed);
       setPublished(enrichedPublished);
-      setArticles([...enrichedProcessed, ...enrichedPublished]);
     } catch (error) {
       console.error('Error fetching articles:', error);
       toast({
@@ -121,13 +74,38 @@ export const Publication = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
 
+  useEffect(() => {
+    if (authLoading) return;
+    if (!user) { navigate('/auth'); return; }
+    if (isEditorUser(profile)) {
+      setIsAdmin(true);
+    } else if (profile) {
+      toast({ title: "Access denied", description: "You need editor access to view this page.", variant: "destructive" });
+      navigate('/dashboard');
+    }
+  }, [user, profile, authLoading, navigate, toast]);
 
+  useEffect(() => {
+    if (isAdmin) {
+      fetchAcceptedArticles();
+    }
+  }, [isAdmin, fetchAcceptedArticles]);
 
-  const generateDOI = () => {
-    const randomId = Math.random().toString(36).substring(2, 8);
-    const doi = `10.1234/journal.${new Date().getFullYear()}.${randomId}`;
+  const formatAuthors = (authors: ServiceArticle['authors'] | string | undefined) => {
+    if (!authors) return 'Unknown Author';
+    if (typeof authors === 'string') return authors;
+    if (Array.isArray(authors)) {
+      return authors.map((author) => {
+        if (typeof author === 'string') return author;
+        if (author.name) return author.name;
+        const legacy = author as { firstName?: string; lastName?: string };
+        const name = `${legacy.firstName || ''} ${legacy.lastName || ''}`.trim();
+        return name || 'Unknown Author';
+      }).join(', ');
+    }
+    return 'Unknown Author';
   };
 
 
@@ -204,19 +182,35 @@ export const Publication = () => {
                       No processed articles found
                     </p>
                   ) : (
-                    processed.map((article) => (
+                    processed.map((article) => {
+                      const readiness = evaluatePublicationReadiness(
+                        article as unknown as Parameters<typeof evaluatePublicationReadiness>[0],
+                      );
+                      return (
                       <div
                         key={article.id}
                         className="p-4 rounded-lg border"
                       >
-                        <div className="flex items-start justify-between mb-2">
+                        <div className="flex items-start justify-between gap-2 mb-2">
                           <h3 className="font-medium line-clamp-2">{article.title}</h3>
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2 shrink-0">
                             {article.volume && article.issue && (
                               <Badge variant="outline">
                                 Vol {article.volume}, Issue {article.issue}
                               </Badge>
                             )}
+                            <Badge
+                              variant="outline"
+                              className={
+                                readiness.readyForRelease
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                  : 'border-amber-300 bg-amber-50 text-amber-800'
+                              }
+                            >
+                              {readiness.readyForRelease
+                                ? 'Metadata ready'
+                                : `${readiness.blockerCount} metadata blocker(s)`}
+                            </Badge>
                             <Badge variant={article.status === 'published' ? 'default' : 'secondary'}>
                               {article.status}
                             </Badge>
@@ -239,7 +233,8 @@ export const Publication = () => {
                           </div>
                         )}
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </TabsContent>
@@ -256,7 +251,7 @@ export const Publication = () => {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => downloadDoajXml(published as any)}
+                      onClick={() => downloadDoajXml(published)}
                       className="text-xs gap-1.5"
                     >
                       <Download className="h-3.5 w-3.5" />
@@ -323,7 +318,7 @@ export const Publication = () => {
                                 </TabsContent>
                                 <TabsContent value="authors">
                                   <ArticleAuthorsEditor
-                                    article={article as any}
+                                    article={article}
                                     onUpdate={fetchAcceptedArticles}
                                   />
                                 </TabsContent>
@@ -335,7 +330,7 @@ export const Publication = () => {
                                 </TabsContent>
                                 <TabsContent value="doaj">
                                   <DOAJExportManager
-                                    article={article as any}
+                                    article={article}
                                     onUpdate={fetchAcceptedArticles}
                                   />
                                 </TabsContent>
@@ -348,7 +343,7 @@ export const Publication = () => {
                         Authors: {formatAuthors(article.authors)}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Submitted: {format(new Date(article.submission_date), 'MMM dd, yyyy')}
+                        Submitted: {article.submission_date ? format(new Date(article.submission_date), 'MMM dd, yyyy') : '—'}
                       </p>
                       {article.publication_date && (
                         <p className="text-xs text-muted-foreground mt-1">

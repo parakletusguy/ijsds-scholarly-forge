@@ -1,10 +1,25 @@
-import type { ManuscriptState } from '@/types/ijsds2';
+import type { ManuscriptState, ProductionSubstate } from '@/types/ijsds2';
 
 // Plain-language names for the two fees and for every manuscript state, so staff never see
 // raw codes like "draft pending fee1". Keep in sync with STATE_LABELS in the backend
 // (ijsds2.constants.js), which uses the same wording in error messages.
 export const GATE_1_NAME = 'Gate 1 — evaluation (vetting) fee';
 export const GATE_2_NAME = 'Gate 2 — publication fee (APC)';
+
+export const PRODUCTION_SUBSTATE_LABELS: Record<ProductionSubstate, string> = {
+  TEMPLATE_PENDING: 'Awaiting approved publication template',
+  DESIGNING: 'AI layout planning in progress',
+  RENDERING: 'Deterministic PDF & JATS typesetting',
+  QA: 'Running D02 content & D03 visual QA',
+  PROOF_PENDING: 'Awaiting designer & editor proof sign-off',
+  APPROVED: 'Proof approved & cryptographically sealed',
+  FAILED: 'Automated production failed — manual fallback required',
+  MANUAL_REVIEW: 'Flagged for designer/editor manual review',
+};
+
+export const productionSubstateLabel = (s: ProductionSubstate | string | null | undefined): string =>
+  (s && (PRODUCTION_SUBSTATE_LABELS as Record<string, string>)[s]) ||
+  String(s ?? '').replace(/_/g, ' ').toLowerCase();
 
 export const STATE_LABELS: Record<ManuscriptState, string> = {
   DRAFT_PENDING_FEE1: 'Awaiting the Gate 1 evaluation (vetting) fee',

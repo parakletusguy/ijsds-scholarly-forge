@@ -1,10 +1,16 @@
 import { api } from "@/lib/apiClient";
 import type {
+  AiRoutingConfig,
   AuthorAuditReport,
   BatchCycle,
   BatchStatus,
+  CopyeditProposalStatus,
+  CopyeditRunSummary,
   ManuscriptStatus,
   MonthlyBatchReleaseResult,
+  ProductionApproval,
+  ProductionRun,
+  PublicationTemplate,
   ReviewerMatchCandidate,
   ReviewerReferralProfile,
 } from "@/types/ijsds2";
@@ -120,3 +126,78 @@ export const requestWithdrawal = (body: { amount: number; bank_name: string; acc
 export const getAllWithdrawals = (status?: string) => unwrap(api.get<Envelope<Withdrawal[]>>(`${BASE}/withdrawals${status ? `?status=${status}` : ""}`));
 export const processWithdrawal = (id: string, outcome: "PAID" | "REJECTED", note?: string) =>
   unwrap(api.post<Envelope<Withdrawal>>(`${BASE}/withdrawals/${id}/process`, { outcome, note }));
+
+// ── Admin: Multi-provider direct-API AI routing & budget caps (PRD v2.4.2) ──
+/** Fetch the active multi-provider AI routing configuration and revision history. */
+export const getAiRoutingConfig = () =>
+  unwrap(
+    api.get<
+      Envelope<{
+        active: AiRoutingConfig & { id: string };
+        history: Array<{ id: string; created_at: string; changed_by: string | null; reason: string | null }>;
+      }>
+    >(`${BASE}/config/ai-routing`),
+  );
+
+/** Save a new versioned AI routing & budget configuration revision (admin only). */
+export const saveAiRoutingConfig = (config: AiRoutingConfig, reason: string) =>
+  unwrap(api.put<Envelope<{ id: string }>>(`${BASE}/config/ai-routing`, { config, reason }));
+
+// ── Stage 6: Final Manuscript Edit, Template Registry, Deterministic Render & Proof QA ──
+/** List publication templates calibrated from official IJSDS historical issue PDFs. */
+export const getPublicationTemplates = (status?: string) =>
+  unwrap(api.get<Envelope<PublicationTemplate[]>>(`${BASE}/templates${status ? `?status=${encodeURIComponent(status)}` : ""}`));
+
+/** Fetch the latest structured AI copyedit run (tracked diffs) for an accepted article. */
+export const getLatestCopyeditRun = (articleId: string) =>
+  unwrap(api.get<Envelope<CopyeditRunSummary | null>>(`${BASE}/production/${articleId}/copyedit`));
+
+/** Trigger a non-destructive AI copyedit proposal pass (Anthropic Claude / OpenAI GPT fallback). */
+export const triggerCopyeditRun = (articleId: string) =>
+  unwrap(api.post<Envelope<CopyeditRunSummary>>(`${BASE}/production/${articleId}/copyedit/run`, {}));
+
+/** Record a human accept/reject disposition on a single structured copyedit proposal. */
+export const decideCopyeditProposal = (
+  articleId: string,
+  proposalId: string,
+  status: Exclude<CopyeditProposalStatus, "pending">,
+) =>
+  unwrap(
+    api.patch<Envelope<{ id: string; status: CopyeditProposalStatus }>>(
+      `${BASE}/production/${articleId}/copyedit/proposals/${proposalId}`,
+      { status },
+    ),
+  );
+
+/** Seal all accepted copyedits into an immutable approved_copyedit_hash before Stage 6 typesetting. */
+export const lockApprovedCopyedit = (articleId: string, note?: string) =>
+  unwrap(
+    api.post<Envelope<{ approvedCopyeditHash: string; lockedAt: string }>>(
+      `${BASE}/production/${articleId}/copyedit/lock`,
+      { note },
+    ),
+  );
+
+/** Fetch the latest Stage 6 production run (artefacts, D02 content diff, D03 visual QA, approvals). */
+export const getLatestProductionRun = (articleId: string) =>
+  unwrap(api.get<Envelope<ProductionRun | null>>(`${BASE}/production/${articleId}/runs/latest`));
+
+/** Start a deterministic Stage 6 layout + typesetting + QA run using an approved ACTIVE template. */
+export const startProductionRun = (articleId: string, templateId?: string) =>
+  unwrap(
+    api.post<Envelope<ProductionRun>>(`${BASE}/production/${articleId}/runs`, {
+      ...(templateId ? { templateId } : {}),
+    }),
+  );
+
+/** Record a cryptographic role sign-off (designer, editor, or author) against a proof artefact hash. */
+export const submitProductionApproval = (
+  productionRunId: string,
+  payload: { role: "designer" | "editor" | "author"; decision: "APPROVED" | "REJECTED"; reason: string; artefactSha256: string },
+) =>
+  unwrap(
+    api.post<Envelope<ProductionApproval>>(
+      `${BASE}/production/runs/${productionRunId}/approvals`,
+      payload,
+    ),
+  );

@@ -349,18 +349,18 @@ export const Submit = () => {
       return;
     }
 
-    // if (!vettingPaid) {
-    //   toast({
-    //     title: "Gate 1 Payment Required",
-    //     description:
-    //       "Please pay the Gate 1 Evaluation Fee (₦5,000) before submitting.",
-    //     variant: "destructive",
-    //   });
-    //   document
-    //     .getElementById("payment-section")
-    //     ?.scrollIntoView({ behavior: "smooth" });
-    //   return;
-    // }
+    if (!vettingPaid || !processingPaid) {
+      toast({
+        title: "Both Fees Required Before Submission",
+        description:
+          "Please pay both the Vetting Fee (₦5,000) and the Publication Fee (₦25,500) before submitting your manuscript.",
+        variant: "destructive",
+      });
+      document
+        .getElementById("payment-section")
+        ?.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
 
     if (!ethicsAgree) {
       toast({
@@ -487,7 +487,7 @@ export const Submit = () => {
     { n: "02", label: "Manuscript", done: isStepComplete(2) },
     { n: "03", label: "Authors", done: isStepComplete(3) },
     { n: "04", label: "Ethics", done: isStepComplete(4) },
-    { n: "05", label: "Gate 1 Fee", done: vettingPaid },
+    { n: "05", label: "Fees", done: vettingPaid && processingPaid },
     { n: "06", label: "Letter", done: coverLetter.trim().length > 50 },
   ];
 
@@ -497,11 +497,13 @@ export const Submit = () => {
 
   if (!user) return null;
 
+  const bothFeesPaid = vettingPaid && processingPaid;
+
   const calculatedFees = [
     {
-      label: "Gate 1: Evaluation & Pre-Screening Fee",
+      label: "Gate 1: Vetting & Evaluation Fee",
       amount: authorTrack === "local" ? "₦5,000" : "₦15,800 ($10.50 Est.)",
-      desc: "Mandatory fee covering the 24-hour Stage 2 Research Integrity Audit, plagiarism scan, AI-risk scoring, and citation validation.",
+      desc: "Mandatory fee covering the Stage 2 Research Integrity Audit, plagiarism scan, and citation validation.",
       paid: vettingPaid,
       deferred: false,
       subunits:
@@ -512,22 +514,27 @@ export const Submit = () => {
         setVettingReference(ref);
         setVettingPaid(true);
         persistDraftPatch({ vettingPaid: true, vettingReference: ref });
-        toast({ title: "Gate 1 Evaluation Fee Paid" });
+        toast({ title: "Vetting Fee Paid" });
       },
     },
     {
-      label: "Gate 2: Publication & Processing Charge (APC)",
+      label: "Gate 2: Publication & Processing Fee (APC)",
       amount: authorTrack === "local" ? "₦25,500" : "₦43,200 ($30.00 Est.)",
-      desc: "Unlocked and payable ONLY after clearing the Stage 2 Research Integrity Audit. Advances manuscript to peer review and 28th-day batch release.",
-      paid: false,
-      deferred: true,
+      desc: "Required before submission. Covers peer review coordination, DOI registration, calibrated PDF/JATS typesetting, and publication.",
+      paid: processingPaid,
+      deferred: false,
       subunits:
         authorTrack === "local"
           ? GATE2_FEE_LOCAL
           : GATE2_FEE_GLOBAL,
       channels: authorTrack === "local" ? undefined : ["card"],
       feeType: "publication",
-      onPaid: () => {},
+      onPaid: (ref: string) => {
+        setProcessingReference(ref);
+        setProcessingPaid(true);
+        persistDraftPatch({ processingPaid: true, processingReference: ref });
+        toast({ title: "Publication Fee Paid" });
+      },
     },
   ];
 
@@ -555,13 +562,13 @@ export const Submit = () => {
       </div>
 
       {/* Payment banner */}
-      {!vettingPaid && (
+      {!bothFeesPaid && (
         <div className="sticky top-0 z-40 bg-amber-50 border-b border-amber-200">
           <div className="max-w-5xl mx-auto px-6 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
             <div className="flex items-center gap-2 shrink-0">
               <AlertCircle size={13} className="text-amber-600 shrink-0" />
               <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-amber-800">
-                Gate 1 Evaluation Fee Required
+                Vetting &amp; Publication Fees Required
               </span>
             </div>
             <p className="text-[11px] text-amber-700 flex-1">
@@ -961,15 +968,16 @@ export const Submit = () => {
                 </div>
 
                 <p className="text-xs text-stone-500 leading-relaxed">
-                  IJSDS uses AI tools only for limited, specific tasks: checking
-                  manuscript formatting, verifying that cited sources are
-                  accurately represented, and reviewing language for clarity.
-                  These tools do not assess the scholarly merit of your work,
-                  and take no part in decisions to accept, reject, or request
-                  revisions — those are made entirely by human editors and
-                  reviewers. AI is accessed only under commercial terms that
-                  contractually prohibit your manuscript from being used to
-                  train AI models. Consent is required to submit.
+                  IJSDS uses direct commercial-tier AI tools only for bounded,
+                  non-substantive operational support: pre-screening formatting
+                  and disclosure checks, Crossref/OpenAlex citation verification,
+                  anonymized reviewer-expertise matching, and human-approved
+                  final copyediting proposals and proof layout QA. AI never
+                  evaluates scholarly merit, never acts as a peer reviewer, and
+                  takes no part in decisions to accept, reject, or request
+                  revisions. Manuscripts are contractually excluded from AI
+                  model training. For confidential manual-only handling
+                  requests, contact editor@ijsds.org before submitting.
                 </p>
 
                 <label
@@ -982,8 +990,8 @@ export const Submit = () => {
                     onChange={(e) => setAiConsent(e.target.checked)}
                   />
                   <span className="text-sm text-stone-600 leading-relaxed">
-                    I consent to AI-assisted formatting and
-                    citation-verification support as described above and in the
+                    I consent to the bounded commercial-tier AI-assisted
+                    editorial and production support described above and in the
                     full AI Use &amp; Disclosure Policy.
                   </span>
                 </label>
@@ -1056,7 +1064,7 @@ export const Submit = () => {
                 Payment Gates
               </h3>
               <p className="text-xs text-stone-400 mt-2 leading-relaxed">
-                IJSDS operates a transparent Two-Tier Model (Total APC: ₦30,500). Gate 1 is paid now to initiate Stage 2 audit; Gate 2 is paid only upon passing.
+                Both the Vetting Fee (₦5,000) and Publication Fee (₦25,500) must be paid before submitting your manuscript (Total: ₦30,500).
               </p>
 
               <div className="mt-5 space-y-2">
@@ -1064,7 +1072,7 @@ export const Submit = () => {
                 <div className="flex bg-stone-100 p-1 rounded border border-stone-200 max-w-[220px]">
                   <button
                     type="button"
-                    disabled={vettingPaid}
+                    disabled={vettingPaid || processingPaid}
                     onClick={() => setAuthorTrack("local")}
                     className={`flex-1 text-center py-2 text-[9px] font-bold uppercase tracking-wider transition-all disabled:opacity-50 ${authorTrack === "local" ? "bg-white text-stone-900 shadow-sm" : "text-stone-400 hover:text-stone-600"}`}
                   >
@@ -1072,7 +1080,7 @@ export const Submit = () => {
                   </button>
                   <button
                     type="button"
-                    disabled={vettingPaid}
+                    disabled={vettingPaid || processingPaid}
                     onClick={() => setAuthorTrack("global")}
                     className={`flex-1 text-center py-2 text-[9px] font-bold uppercase tracking-wider transition-all disabled:opacity-50 ${authorTrack === "global" ? "bg-white text-stone-900 shadow-sm" : "text-stone-400 hover:text-stone-600"}`}
                   >
@@ -1082,12 +1090,12 @@ export const Submit = () => {
               </div>
 
               <div className="mt-6">
-                <p className={labelClass}>Due Now (Gate 1)</p>
+                <p className={labelClass}>Total Due Before Submission</p>
                 <p className="font-headline text-2xl font-black text-stone-900 mt-1">
-                  {authorTrack === "local" ? "₦5,000" : "₦15,800"}
+                  {authorTrack === "local" ? "₦30,500" : "₦59,000"}
                 </p>
                 <p className="text-[10px] text-stone-500 mt-0.5">
-                  + ₦25,500 Gate 2 due upon audit clearance
+                  Vetting ({authorTrack === "local" ? "₦5,000" : "₦15,800"}) + Publication ({authorTrack === "local" ? "₦25,500" : "₦43,200"})
                 </p>
               </div>
             </div>
@@ -1206,14 +1214,14 @@ export const Submit = () => {
                   )}
                 </div>
               ))}
-              {vettingPaid && (
+              {bothFeesPaid && (
                 <div className="flex items-center gap-2.5 px-5 py-3 bg-emerald-50 border border-emerald-200 rounded">
                   <CheckCircle2
                     size={15}
                     className="text-emerald-600 shrink-0"
                   />
                   <p className="text-sm font-bold text-emerald-800">
-                    Gate 1 Evaluation Fee paid — manuscript submission is unlocked.
+                    Vetting &amp; Publication fees paid — manuscript submission is unlocked.
                   </p>
                 </div>
               )}
@@ -1273,18 +1281,18 @@ export const Submit = () => {
           </button>
           <button
             onClick={handleSubmit}
-            // disabled={loading || !vettingPaid}
+            disabled={loading || !bothFeesPaid}
             title={
-              !vettingPaid
-                ? "Pay Gate 1 Evaluation Fee to unlock submission"
+              !bothFeesPaid
+                ? "Pay both Vetting and Publication fees to unlock submission"
                 : undefined
             }
             className="bg-primary hover:bg-[#8f3514] text-white px-8 py-4 font-bold uppercase tracking-[0.2em] text-xs transition-colors flex items-center gap-3 disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {loading
               ? "Submitting…"
-              // : !vettingPaid
-              //   ? "Pay Gate 1 to Submit"
+              : !bothFeesPaid
+                ? "Pay Both Fees to Submit"
                 : "Submit Article"}
             {!loading && <ArrowRight size={15} />}
           </button>

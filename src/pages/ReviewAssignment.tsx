@@ -1,13 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { isEditorUser } from '@/lib/roleUtils';
 import { getSubmission } from '@/lib/submissionService';
 import { getProfiles } from '@/lib/profileService';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/hooks/use-toast';
-import { Users, Mail, BookOpen, ArrowLeft, ShieldCheck, GraduationCap, ChevronRight, UserCheck, Search, Activity } from 'lucide-react';
+import { Mail, BookOpen, ShieldCheck, GraduationCap, Search } from 'lucide-react';
 import { PageHeader, ContentSection } from '@/components/layout/PageElements';
 
 import { matchReviewers, assignReviewers as assignReviewersApi } from '@/lib/ijsds2/api';
@@ -32,8 +33,9 @@ interface Submission {
 
 export const ReviewAssignment = () => {
   const { submissionId } = useParams();
-  const { user, loading } = useAuth();
+  const { user, profile, loading } = useAuth();
   const navigate = useNavigate();
+  const isEditor = isEditorUser(profile);
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [reviewers, setReviewers] = useState<Reviewer[]>([]);
   const [matchedCandidates, setMatchedCandidates] = useState<ReviewerMatchCandidate[]>([]);
@@ -42,25 +44,32 @@ export const ReviewAssignment = () => {
   const [assigning, setAssigning] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    if (!loading && !user) { navigate('/auth'); return; }
-    if (user && submissionId) fetchData();
-  }, [user, loading, submissionId, navigate]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
+    if (!submissionId) return;
     try {
       const [submissionData, reviewersData, matchData] = await Promise.all([
-        getSubmission(submissionId!),
+        getSubmission(submissionId),
         getProfiles({ is_reviewer: true }),
-        matchReviewers(submissionId!, 5).then((r) => r.candidates).catch(() => [] as ReviewerMatchCandidate[]),
+        matchReviewers(submissionId, 10).then((r) => r.candidates).catch(() => [] as ReviewerMatchCandidate[]),
       ]);
       setSubmission(submissionData as unknown as Submission);
       setReviewers(reviewersData);
       setMatchedCandidates(matchData);
-    } catch (error: any) {
+    } catch {
       toast({ title: "Couldn't load page", description: 'Something went wrong. Please try again.', variant: 'destructive' });
     } finally { setLoadingData(false); }
-  };
+  }, [submissionId]);
+
+  useEffect(() => {
+    if (loading) return;
+    if (!user) { navigate('/auth'); return; }
+    if (!isEditor) {
+      toast({ title: 'Access denied', description: 'You need editor access to assign reviewers.', variant: 'destructive' });
+      navigate('/dashboard');
+      return;
+    }
+    if (submissionId) fetchData();
+  }, [user, isEditor, loading, submissionId, navigate, fetchData]);
 
   const handleReviewerSelection = (reviewerId: string, checked: boolean) => {
     if (checked) { setSelectedReviewers(prev => [...prev, reviewerId]); }
@@ -80,8 +89,12 @@ export const ReviewAssignment = () => {
 
       toast({ title: 'Reviewers assigned', description: `${selectedReviewers.length} reviewer(s) assigned.` });
       navigate('/editorial');
-    } catch (error: any) {
-      toast({ title: "Couldn't assign reviewers", description: error?.message ?? 'Something went wrong. Please try again.', variant: 'destructive' });
+    } catch (error: unknown) {
+      toast({
+        title: "Couldn't assign reviewers",
+        description: error instanceof Error ? error.message : 'Something went wrong. Please try again.',
+        variant: 'destructive',
+      });
     } finally { setAssigning(false); }
   };
 
@@ -104,11 +117,17 @@ export const ReviewAssignment = () => {
     </div>
   );
 
-  const filtered = reviewers.filter(r => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return r.full_name?.toLowerCase().includes(q) || r.affiliation?.toLowerCase().includes(q);
-  });
+  const filtered = reviewers
+    .filter((r) => {
+      if (!searchQuery) return true;
+      const q = searchQuery.toLowerCase();
+      return r.full_name?.toLowerCase().includes(q) || r.affiliation?.toLowerCase().includes(q);
+    })
+    .sort((a, b) => {
+      const ma = matchedCandidates.find((m) => m.reviewerId === a.id || m.userId === a.id);
+      const mb = matchedCandidates.find((m) => m.reviewerId === b.id || m.userId === b.id);
+      return (mb?.similarity ?? -1) - (ma?.similarity ?? -1);
+    });
 
   return (
     <div className="min-h-screen bg-stone-50 pb-24">
