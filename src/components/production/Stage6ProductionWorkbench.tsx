@@ -117,6 +117,34 @@ export const Stage6ProductionWorkbench = ({
     loadStage6State();
   }, [loadStage6State]);
 
+  // Auto-poll while a queued Stage 6A copyedit job is running in the background
+  useEffect(() => {
+    if (copyeditRun?.status !== "RUNNING") return;
+    const timer = setInterval(async () => {
+      try {
+        const latest = await getLatestCopyeditRun(article.id);
+        if (latest) {
+          setCopyeditRun(latest);
+          if (latest.status === "COMPLETED") {
+            toast({
+              title: "AI copyedit pass complete",
+              description: `${latest.proposals.length} anchored proposal(s) ready for review.`,
+            });
+          } else if (latest.status === "FAILED") {
+            toast({
+              title: "AI copyedit failed",
+              description: "The background copyedit job failed. You can retry.",
+              variant: "destructive",
+            });
+          }
+        }
+      } catch {
+        // ignore transient poll errors
+      }
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [copyeditRun?.status, article.id, toast]);
+
   const copyCitation = async () => {
     try {
       await navigator.clipboard.writeText(readiness.scaffolding.apa7Citation);
@@ -480,7 +508,21 @@ export const Stage6ProductionWorkbench = ({
                 </span>
               </div>
 
-              {copyeditRun.proposals.length === 0 ? (
+              {copyeditRun.status === "RUNNING" ? (
+                <div className="flex items-center gap-3 p-4 bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <RefreshCw className="h-4 w-4 animate-spin text-amber-700 shrink-0" />
+                  <div>
+                    <p className="font-semibold">AI copyedit job is running in the background…</p>
+                    <p className="text-amber-700 mt-0.5">
+                      This panel refreshes automatically every 4 seconds once proposals are ready.
+                    </p>
+                  </div>
+                </div>
+              ) : copyeditRun.status === "FAILED" ? (
+                <p className="text-xs text-rose-700 py-4 text-center">
+                  The last copyedit job failed. Click &ldquo;Run AI Copyedit Pass&rdquo; to retry.
+                </p>
+              ) : copyeditRun.proposals.length === 0 ? (
                 <p className="text-xs text-stone-500 py-4 text-center">
                   No copyediting changes proposed for this manuscript version.
                 </p>
