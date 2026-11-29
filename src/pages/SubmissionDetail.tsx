@@ -1002,8 +1002,8 @@ export const SubmissionDetail = () => {
                 {/* Gate 2 Publication Fee */}
                 <div className="flex justify-between items-center">
                   <div>
-                    <p className="text-sm font-medium">Gate 2 APC</p>
-                    <p className="text-xs text-muted-foreground">₦25,500 (Post-Audit)</p>
+                    <p className="text-sm font-medium">Publication Fee (APC)</p>
+                    <p className="text-xs text-muted-foreground">₦25,500</p>
                   </div>
                   {submission.article.processing_fee ? (
                     <Badge className="bg-green-100 text-green-800 border-green-200">
@@ -1011,11 +1011,8 @@ export const SubmissionDetail = () => {
                     </Badge>
                   ) : (
                     <button
-                      className="rounded-sm bg-black text-white px-3 py-1 h-9 text-sm hover:bg-gray-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="rounded-sm bg-black text-white px-3 py-1 h-9 text-sm hover:bg-gray-800 transition-colors"
                       onClick={() => setprocessing(true)}
-                      // Gate 2 is only payable after the audit clears (the server enforces this too)
-                      disabled={!!manuscript && manuscript.current_state !== "AUDIT_PASSED_PENDING_APC"}
-                      title={manuscript && manuscript.current_state !== "AUDIT_PASSED_PENDING_APC" ? "Available once the Stage 2 audit clears" : undefined}
                     >
                       Pay
                     </button>
