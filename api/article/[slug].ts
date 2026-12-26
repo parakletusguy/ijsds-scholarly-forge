@@ -25,19 +25,141 @@ const esc = (value: unknown) =>
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
-/**
- * Strips academic credentials, degrees, and honorary prefixes from an author name.
- */
-const cleanDegreeAndTitles = (name: unknown): string => {
-  if (!name) return '';
-  return String(name)
-    .replace(/\s*\((?:PhD|Ph\.D\.|MSc|M\.Sc\.|BSc|B\.Sc\.|MD|Esq\.|BL)\)/gi, '')
-    .replace(/\b(?:Dr\.|Prof\.|Professor|Engr\.|Rev\.|Mr\.|Mrs\.|Ms\.)\s+/gi, '')
-    .replace(/,\s*(?:PhD|Ph\.D\.|MSc|M\.Sc\.|BSc|B\.Sc\.|MD|Esq\.|BL)\b/gi, '')
+// ---- Author name cleaning: copy of src/lib/authorNames.ts (this function cannot import from src/).
+// Strips honorifics and degrees: "Dr. Ada Obi (PhD)" -> "Ada Obi". Keep in sync with that file.
+
+// Prefix titles. Matched case-insensitively, with or without a trailing full stop.
+const PREFIX_TITLES = [
+  // Academic and professional
+  'Dr', 'Doctor', 'Prof', 'Professor', 'Assoc Prof', 'Associate Professor', 'Asst Prof',
+  'Assistant Professor', 'Emeritus Professor', 'Engr', 'Barr', 'Barrister', 'Pharm', 'Arc',
+  'Tpl', 'Surv', 'Sw', 'Nurse', 'Lect', 'Lecturer',
+  // Courtesy
+  'Mr', 'Mrs', 'Ms', 'Miss', 'Mx', 'Mister', 'Madam', 'Mdm', 'Sir', 'Dame',
+  // Religious
+  'Rev', 'Revd', 'Reverend', 'Very Rev', 'Rt Rev', 'Most Rev', 'Fr', 'Father', 'Sr', 'Sister',
+  'Br', 'Bro', 'Brother', 'Pastor', 'Pst', 'Apostle', 'Bishop', 'Archbishop', 'Evang',
+  'Evangelist', 'Deacon', 'Deaconess', 'Dcn', 'Ustaz', 'Ustadh', 'Rabbi',
+  'Venerable', 'Ven', 'Prophet', 'Prophetess',
+  // Traditional, civic and military
+  'Chief', 'Alhaji', 'Alh', 'Alhaja', 'Hajia', 'Hajiya', 'Mallam', 'Malam', 'Hon',
+  'Honourable', 'Honorable', 'HRH', 'HRM', 'Senator', 'Amb', 'Ambassador',
+  'Comrade', 'Comr', 'Capt', 'Col', 'Gen', 'Lt', 'Sgt', 'Cdr', 'Cmdr', 'Brig', 'Maj Gen',
+];
+
+// Titles that need a trailing full stop to count, because without one they could be part of a name.
+// (Sen, Imam, Sheikh and Haji are also surnames; Justice, Prince, Major, Elder and Lady are given names.)
+const DOTTED_ONLY = ['Eng', 'Arch', 'Maj', 'Sis', 'Dn', 'Pr', 'Sen', 'Imam', 'Sheikh', 'Haji', 'HE'];
+
+// Degrees and post-nominals that can safely be removed anywhere after the name.
+const SAFE_POSTNOMINALS = [
+  'PhD', 'Ph D', 'DPhil', 'D Phil', 'MPhil', 'M Phil', 'EdD', 'Ed D', 'DSc', 'D Sc', 'DLitt',
+  'PharmD', 'Pharm D', 'DBA', 'MBBS', 'MBChB', 'MSc', 'M Sc', 'BSc', 'B Sc', 'MEd', 'M Ed',
+  'BEd', 'B Ed', 'MBA', 'MPA', 'MPH', 'MSW', 'BSW', 'LLB', 'LL B', 'LLM', 'LL M', 'BTech',
+  'B Tech', 'MTech', 'M Tech', 'BEng', 'B Eng', 'MEng', 'M Eng', 'HND', 'OND', 'PGD', 'PGDE',
+  'Esq', 'FWACS', 'FWACP', 'FMCPH', 'FMCP', 'FRCS', 'FRCP', 'FNIM', 'MNIM', 'FCA', 'ACA',
+  'ACCA', 'FCCA', 'CPA', 'CNA', 'FCIB', 'FNSE', 'MNSE', 'FCIPM', 'MCIPM', 'mni', 'RSW',
+  'FNASW', 'MNASW', 'FHEA', 'SFHEA',
+];
+
+// Bare trailing degrees (no comma or brackets) are removed only when they cannot be initials.
+const SAFE_TRAILING = [
+  'PhD', 'Ph D', 'DPhil', 'MPhil', 'EdD', 'DSc', 'PharmD', 'MSc', 'BSc', 'MEd', 'BEd', 'Esq', 'mni',
+  'MBBS', 'LLB', 'LLM', 'MBA', 'MPH', 'MSW', 'FWACS', 'FMCPH', 'FNIM', 'MNIM', 'FNSE', 'MNSE',
+];
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Case-insensitive letters without the regex "i" flag: "Dr" -> "[Dd][Rr]".
+const anyCase = (s: string) =>
+  escapeRe(s).replace(/[A-Za-z]/g, (c) => `[${c.toUpperCase()}${c.toLowerCase()}]`);
+
+// Degrees written in mixed case ("PhD", "MSc") match in any case ("PHD", "Msc").
+// All-capital ones ("MBA", "LLB") must be capitals, so names such as "Mba" are safe.
+const degreePart = (part: string) => (/[a-z]/.test(part) ? anyCase(part) : escapeRe(part));
+
+// "Ph D" matches "PhD", "Ph.D", "Ph. D.", "Ph.D." and so on.
+const degreePattern = (t: string) => t.split(' ').map(degreePart).join('\\.?\\s*') + '\\.?';
+
+const byLength = (list: string[]) => [...list].sort((a, b) => b.length - a.length);
+
+const PREFIX_ALT = [
+  ...byLength(PREFIX_TITLES).map((t) => t.split(' ').map(anyCase).join('\\.?\\s+') + '\\.?'),
+  ...DOTTED_ONLY.map((t) => anyCase(t) + '\\.'),
+].join('|');
+
+// A title must be followed by a space, a bracket or the end, or end in a full stop
+// directly before a capital ("Dr.Ade"). This keeps names such as "Drake" or "Miss." safe.
+const PREFIX_END = '(?:(?<=\\.)(?=[A-Z\\u00C0-\\u00DE])|(?=[\\s(]|$))';
+
+// A prefix, or a bracketed one, at the start: "Dr. ", "(Mrs.) ", "Rev. Sr. ".
+const LEADING_PREFIX_RE = new RegExp(`^(?:(?:${PREFIX_ALT})${PREFIX_END}\\s*|\\((?:${PREFIX_ALT})\\)\\s*)`);
+const POSTNOMINAL_ALT = byLength(SAFE_POSTNOMINALS).map(degreePattern).join('|');
+const POST_TOKEN = `(?:${POSTNOMINAL_ALT})`;
+// Brackets holding only titles or degrees: "(PhD)", "(Ph.D, FNIM)", "(Mrs)".
+const BRACKET_ITEM = `(?:${POSTNOMINAL_ALT}|${PREFIX_ALT})`;
+const BRACKET_RE = new RegExp(`\\s*\\(\\s*${BRACKET_ITEM}(?:\\s*[,;/&]\\s*${BRACKET_ITEM})*\\s*\\)`, 'g');
+// Comma-separated run of degrees: ", PhD", ", Ph.D., FCA" (followed by another comma or the end).
+const COMMA_POST_RE = new RegExp(`,\\s*${POST_TOKEN}(?:\\s*[,;]?\\s*${POST_TOKEN})*(?=\\s*(?:,|$))`, 'g');
+// Bare trailing degree: "Adeoti A. B. PhD".
+const TRAILING_RE = new RegExp(`\\s+(?:${byLength(SAFE_TRAILING).map(degreePattern).join('|')})$`);
+
+const tidy = (s: string) =>
+  s
     .replace(/\s+/g, ' ')
-    .replace(/[,\s]+$/, '')
+    .replace(/\s+,/g, ',')
+    .replace(/,{2,}/g, ',')
+    .replace(/^[\s,;.]+|[\s,;]+$/g, '')
     .trim();
+
+const hasLetters = (s: string) => /[A-Za-z\u00C0-\uFFFF]/.test(s);
+
+const stripLeading = (s: string) => {
+  let out = s;
+  for (let i = 0; i < 6; i += 1) {
+    const next = out.replace(LEADING_PREFIX_RE, '');
+    if (next === out) break;
+    out = next;
+  }
+  return out;
 };
+
+/**
+ * Returns the author's name without honorifics or degrees.
+ * "Dr. Mackintosh, Chinyere Linda (Ph.D)" -> "Mackintosh, Chinyere Linda"
+ * "PROFESSOR CHINWE NWANNA" -> "CHINWE NWANNA"
+ */
+function cleanAuthorName(name: unknown): string {
+  if (name === null || name === undefined) return '';
+  const original = String(name).replace(/\s+/g, ' ').trim();
+  if (!original) return '';
+
+  let s = original.replace(BRACKET_RE, '');
+  for (let i = 0; i < 3; i += 1) {
+    const before = s;
+    s = s.replace(COMMA_POST_RE, '');
+    s = tidy(s).replace(TRAILING_RE, '');
+    if (s === before) break;
+  }
+  // Titles at the start of the name, and after a comma ("Surname, Dr. Given" or a trailing ", Dr").
+  // A part that is only a title is dropped, except the first part, which may be a surname such as "Bishop".
+  s = s
+    .split(',')
+    .map((part: string, i: number) => {
+      const cleaned = stripLeading(part.trim());
+      if (hasLetters(cleaned)) return cleaned;
+      return i === 0 ? part.trim() : '';
+    })
+    .filter(Boolean)
+    .join(', ');
+  s = tidy(s).replace(TRAILING_RE, '');
+  s = tidy(s);
+
+  return hasLetters(s) ? s : original;
+}
+
+const cleanDegreeAndTitles = (name: unknown): string => cleanAuthorName(name);
+// ---- End of author name cleaning.
 
 /**
  * Cleans titles for Google Scholar: unescapes HTML entities, normalizes spacing,

@@ -1,4 +1,5 @@
 import { api } from "./apiClient";
+import { cleanAuthors } from "./authorNames";
 
 export interface ArticleAuthor {
   name: string;
@@ -84,9 +85,12 @@ interface SingleResponse<T> {
   data: T;
 }
 
-// Backend may return crossref_doi (snake_case) — normalize to crossrefDoi
+// Backend may return crossref_doi (snake_case) — normalize to crossrefDoi.
+// getArticles/getArticle feed the public pages, so author names lose honorifics and
+// degrees here ("Dr. Ada Obi (PhD)" -> "Ada Obi"). Stored names are not changed.
 const normalizeArticle = (a: any): Article => ({
   ...a,
+  authors: cleanAuthors(a.authors),
   crossrefDoi: a.crossrefDoi ?? a.crossref_doi ?? null,
 });
 
