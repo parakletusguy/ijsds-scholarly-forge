@@ -15,7 +15,7 @@ import { evaluatePublicationReadiness } from "@/lib/ijsds2/publicationReadiness"
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { toast } from "@/hooks/use-toast";
 import { PaperDownload } from "@/components/papers/PaperDownload";
-import { handleFileDownload } from "@/lib/downloadUtils";
+import { downloadPublishedPdf, publishedPdfUrl } from "@/lib/downloadUtils";
 import { BookOpen, Quote, Copy, Share2, ExternalLink, CheckCircle } from "lucide-react";
 
 const JOURNAL_TITLE = "International Journal of Social Work and Development Studies";
@@ -370,10 +370,10 @@ export const ArticleInfo = () => {
             {resolvedPdfUrl && (
               <div className="mb-8">
                 <a
-                  href={`/api/pdf/${article.id}.pdf`}
+                  href={publishedPdfUrl(article.id)}
                   onClick={(e) => {
                     e.preventDefault();
-                    handleFileDownload(`/api/pdf/${article.id}.pdf`, article.title, article.id);
+                    downloadPublishedPdf(article.id, article.title);
                   }}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -486,6 +486,7 @@ export const ArticleInfo = () => {
               <div className="bg-white border border-stone-200 p-6">
                 <div className="flex flex-col gap-2.5">
                   <PaperDownload
+                    published
                     articleId={article.id}
                     manuscriptFileUrl={article.manuscript_file_url}
                     title={article.title}

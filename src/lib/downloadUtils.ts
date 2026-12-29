@@ -1,5 +1,25 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
+/**
+ * Public pages: download the typeset PDF of a published article.
+ *
+ * Goes through /api/pdf/:id on www.ijsds.org, which serves the approved Stage 6 PDF.
+ * Do not use handleFileDownload with an articleId here: /api/files/:id/latest returns the
+ * newest uploaded manuscript, which for most papers is the author's Word file.
+ */
+export const publishedPdfUrl = (articleId: string) => `/api/pdf/${articleId}.pdf`;
+
+export const downloadPublishedPdf = (articleId: string, title?: string) => {
+  if (!articleId) return;
+  const link = document.createElement('a');
+  link.href = publishedPdfUrl(articleId);
+  // Same origin, so the browser honours the file name.
+  link.download = title ? `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.pdf` : `${articleId}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+};
+
 export const handleFileDownload = async (fileUrl: string, title?: string, articleId?: string) => {
   if (!fileUrl && !articleId) return;
 

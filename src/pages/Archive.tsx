@@ -234,6 +234,7 @@ export default function Archive() {
 
                           <div className="flex flex-row lg:flex-col gap-2 shrink-0">
                             <PaperDownload
+                              published
                               articleId={article.id}
                               manuscriptFileUrl={article.manuscript_file_url!}
                               title={article.title}

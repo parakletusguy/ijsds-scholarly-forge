@@ -8,7 +8,7 @@ import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Search, ArrowUpRight, Quote, ChevronRight, BookOpen, ExternalLink, X, SlidersHorizontal } from "lucide-react";
 import { downloadBibTeX } from "@/lib/bibtexService";
 import { toast } from "@/hooks/use-toast";
-import { handleFileDownload } from "@/lib/downloadUtils";
+import { downloadPublishedPdf } from "@/lib/downloadUtils";
 
 const PAGE_SIZE = 12;
 
@@ -350,7 +350,7 @@ export const Articles = () => {
                         </button>
                         {article.manuscript_file_url && (
                           <button
-                            onClick={e => { e.stopPropagation(); handleFileDownload(article.manuscript_file_url!, article.title, article.id); }}
+                            onClick={e => { e.stopPropagation(); downloadPublishedPdf(article.id, article.title); }}
                             className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-stone-400 hover:text-primary transition-colors"
                           >
                             <BookOpen size={11} /> PDF
