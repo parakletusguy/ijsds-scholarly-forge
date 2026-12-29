@@ -12,7 +12,8 @@ import { Footer } from "@/components/layout/Footer";
 import { Auth } from './pages/Auth';
 const Index = lazy(() => import('./pages/Index'));
 const Articles = lazy(() => import('./pages/Articles').then(m => ({ default: m.Articles })));
-const Submit = lazy(() => import('./pages/Submit').then(m => ({ default: m.Submit })));
+// /submit goes through SubmitGate, which shows the form only while submissions are open.
+const SubmitGate = lazy(() => import('./pages/SubmitGate').then(m => ({ default: m.SubmitGate })));
 const Dashboard = lazy(() => import('./pages/Dashboard').then(m => ({ default: m.Dashboard })));
 const Editorial = lazy(() => import('./pages/Editorial').then(m => ({ default: m.Editorial })));
 const ReviewAssignment = lazy(() => import('./pages/ReviewAssignment').then(m => ({ default: m.ReviewAssignment })));
@@ -155,7 +156,7 @@ const App = () => (
                     <Route path="/reset-password" element={<PublicLayout><ResetPassword /></PublicLayout>} />
 
                     {/* ── Protected Routes (With Sidebar) ──────────────────────────────── */}
-                    <Route path="/submit" element={<PageLayout><Submit /></PageLayout>} />
+                    <Route path="/submit" element={<PageLayout><SubmitGate /></PageLayout>} />
                     <Route path="/dashboard" element={<PageLayout><Dashboard /></PageLayout>} />
                     <Route path="/editorial" element={<PageLayout><Editorial /></PageLayout>} />
                     <Route path="/review-assignment/:submissionId" element={<PageLayout><ReviewAssignment /></PageLayout>} />
